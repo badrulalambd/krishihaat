@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import authRoutes from "./modules/auth/auth.route.js";
 
 const app = express();
 
@@ -33,6 +34,9 @@ app.get("/api/health", (req, res) => {
     message: "KrishiHaat API is running",
   });
 });
+
+// Authentication routes
+app.use("/api/auth", authRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
