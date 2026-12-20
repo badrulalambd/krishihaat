@@ -12,7 +12,14 @@ import {
 
 const router = Router();
 
+function includeInactive(req, _res, next) {
+  req.query.includeInactive = "true";
+  next();
+}
+
 router.get("/", getCrops);
+router.get("/admin", authMiddleware, authorizeRoles("admin"), includeInactive, getCrops);
+router.get("/admin/:id", authMiddleware, authorizeRoles("admin"), includeInactive, getCropById);
 router.get("/:id", getCropById);
 
 router.post("/", authMiddleware, authorizeRoles("admin"), createCrop);
