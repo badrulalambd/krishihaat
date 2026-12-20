@@ -21,9 +21,17 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function isVerificationError(error) {
-  // Covers expired/invalid tokens, signature failures and JWKS lookup failures.
-  return error instanceof errors.JOSEError;
+function isAuthServiceUnavailable(error) {
+  if (error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) {
+    return true;
+  }
+
+  // Remote JWKS fetch failures surface as TypeError with a nested network error cause.
+  if (error instanceof TypeError && error.cause instanceof Error) {
+    return true;
+  }
+
+  return false;
 }
 
 export async function authMiddleware(req, res, next) {
@@ -67,13 +75,16 @@ export async function authMiddleware(req, res, next) {
 
     return next();
   } catch (error) {
-    if (isVerificationError(error)) {
-      return unauthorized(res, "Invalid or expired authentication token");
+    if (isAuthServiceUnavailable(error)) {
+      return res.status(503).json({
+        success: false,
+        message: "Authentication service temporarily unavailable",
+      });
     }
 
-    // JWKS/network failures are authentication failures; do not leak details.
-    if (error instanceof TypeError && /fetch|network|socket|timeout/i.test(error.message)) {
-      return unauthorized(res, "Authentication service temporarily unavailable");
+    // Invalid/expired/incorrectly signed tokens and verification/claim failures.
+    if (error instanceof errors.JOSEError) {
+      return unauthorized(res, "Invalid or expired authentication token");
     }
 
     return next(error);
