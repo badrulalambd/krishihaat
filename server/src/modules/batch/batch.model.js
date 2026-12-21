@@ -107,6 +107,12 @@ const batchSchema = new mongoose.Schema(
       },
       default: "open",
     },
+    fulfillmentRevision: {
+      type: Number,
+      required: true,
+      min: [0, "Fulfillment revision cannot be negative"],
+      default: 0,
+    },
     operatorId: {
       type: mongoose.Schema.Types.ObjectId,
       required: [true, "Operator is required"],

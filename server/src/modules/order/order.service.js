@@ -391,3 +391,148 @@ export async function getOperatorOrders(operatorId, query = {}) {
 export async function getOperatorOrderById(operatorId, orderId) {
   return getOwnedOrderById("operatorId", operatorId, orderId);
 }
+
+export async function updateOperatorOrderStatus(operatorId, orderId, nextStatus) {
+  assertValidObjectId(operatorId, "Invalid operator ID");
+  assertValidObjectId(orderId, "Invalid order ID");
+
+  if (nextStatus !== "dispatched" && nextStatus !== "delivered") {
+    throw createServiceError("Invalid order status transition", 400);
+  }
+
+  let session;
+
+  try {
+    session = await mongoose.startSession();
+
+    return await session.withTransaction(async () => {
+      const operatorObjectId = toObjectId(operatorId);
+      const orderObjectId = toObjectId(orderId);
+
+      const order = await Order.findOne({
+        _id: orderObjectId,
+        operatorId: operatorObjectId,
+      })
+        .session(session)
+        .lean();
+
+      if (!order) {
+        throw createServiceError("Order not found", 404);
+      }
+
+      const batch = await Batch.findOne({ _id: order.batchId }).session(session).lean();
+
+      if (!batch) {
+        throw createServiceError("Batch not found", 404);
+      }
+
+      if (batch.status === "cancelled") {
+        throw createServiceError("Cannot update order status for a cancelled batch", 409);
+      }
+
+      if (nextStatus === "dispatched") {
+        if (order.status !== "confirmed") {
+          throw createServiceError("Only confirmed orders can be dispatched", 409);
+        }
+
+        if (order.paymentStatus !== "paid") {
+          throw createServiceError("Only paid orders can be dispatched", 409);
+        }
+      }
+
+      if (nextStatus === "delivered") {
+        if (order.status !== "dispatched") {
+          throw createServiceError("Only dispatched orders can be delivered", 409);
+        }
+      }
+
+      const batchRevisionUpdate = await Batch.updateOne(
+        { _id: batch._id, status: { $ne: "cancelled" } },
+        { $inc: { fulfillmentRevision: 1 } },
+        { session }
+      );
+
+      if (batchRevisionUpdate.matchedCount !== 1) {
+        throw createServiceError("Batch could not be updated for fulfillment", 409);
+      }
+
+      const orderFilter =
+        nextStatus === "dispatched"
+          ? {
+              _id: orderObjectId,
+              operatorId: operatorObjectId,
+              status: "confirmed",
+              paymentStatus: "paid",
+            }
+          : {
+              _id: orderObjectId,
+              operatorId: operatorObjectId,
+              status: "dispatched",
+            };
+
+      const updatedOrder = await Order.findOneAndUpdate(
+        orderFilter,
+        { $set: { status: nextStatus } },
+        { new: true, runValidators: true, session }
+      ).lean();
+
+      if (!updatedOrder) {
+        throw createServiceError("Order status could not be updated due to a conflict", 409);
+      }
+
+      const activeOrders = await Order.find(
+        {
+          batchId: batch._id,
+          status: { $nin: ["failed", "cancelled"] },
+        },
+        { status: 1 },
+        { session }
+      ).lean();
+
+      if (activeOrders.length > 0) {
+        const hasBlockingOrders = activeOrders.some(
+          (activeOrder) =>
+            activeOrder.status === "pending" || activeOrder.status === "confirmed"
+        );
+
+        if (!hasBlockingOrders) {
+          const allDelivered = activeOrders.every(
+            (activeOrder) => activeOrder.status === "delivered"
+          );
+
+          if (allDelivered) {
+            if (batch.status === "open" || batch.status === "dispatched") {
+              await Batch.updateOne(
+                { _id: batch._id, status: batch.status },
+                { $set: { status: "delivered" } },
+                { session }
+              );
+            }
+          } else if (batch.status === "open") {
+            await Batch.updateOne(
+              { _id: batch._id, status: "open" },
+              { $set: { status: "dispatched" } },
+              { session }
+            );
+          }
+        }
+      }
+
+      return updatedOrder;
+    });
+  } catch (error) {
+    if (error && Number.isInteger(error.statusCode)) {
+      throw error;
+    }
+
+    throw createServiceError("Order status could not be updated", 500);
+  } finally {
+    if (session) {
+      try {
+        await session.endSession();
+      } catch {
+        // Preserve the primary operation result/error.
+      }
+    }
+  }
+}
