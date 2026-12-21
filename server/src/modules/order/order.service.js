@@ -10,6 +10,28 @@ const ALLOWED_ORDER_FIELDS = new Set([
   "deliveryDistrict",
 ]);
 
+const ALLOWED_ORDER_STATUSES = new Set([
+  "pending",
+  "confirmed",
+  "dispatched",
+  "delivered",
+  "failed",
+  "cancelled",
+]);
+
+const ALLOWED_PAYMENT_STATUSES = new Set(["unpaid", "paid", "refund_pending"]);
+
+const ALLOWED_ORDER_SORTS = {
+  newest: { createdAt: -1 },
+  oldest: { createdAt: 1 },
+  "amount-low": { totalAmount: 1, createdAt: -1 },
+  "amount-high": { totalAmount: -1, createdAt: -1 },
+  "quantity-low": { quantityKg: 1, createdAt: -1 },
+  "quantity-high": { quantityKg: -1, createdAt: -1 },
+};
+
+const FORBIDDEN_QUERY_IDENTITY_FIELDS = new Set(["buyerId", "operatorId"]);
+
 function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -209,4 +231,163 @@ export async function createOrder(buyerId, data = {}) {
       }
     }
   }
+}
+
+function normalizeOrderQuery(query) {
+  if (!query || typeof query !== "object" || Array.isArray(query)) {
+    throw createServiceError("Query must be an object", 400);
+  }
+
+  const identityFields = Object.keys(query).filter((field) =>
+    FORBIDDEN_QUERY_IDENTITY_FIELDS.has(field)
+  );
+  if (identityFields.length > 0) {
+    throw createServiceError("Identity fields cannot be supplied in query parameters", 400);
+  }
+
+  return query;
+}
+
+function parsePaginationValue(value, fieldName, defaultValue, max) {
+  if (value === undefined) {
+    return defaultValue;
+  }
+
+  const errorMessage =
+    fieldName === "Page"
+      ? "Page must be a positive integer"
+      : "Limit must be an integer between 1 and 100";
+
+  let parsed;
+  if (typeof value === "number") {
+    parsed = value;
+  } else if (typeof value === "string") {
+    const trimmedValue = value.trim();
+    if (!trimmedValue) {
+      throw createServiceError(errorMessage, 400);
+    }
+    parsed = Number(trimmedValue);
+  } else {
+    throw createServiceError(errorMessage, 400);
+  }
+
+  if (!Number.isInteger(parsed) || parsed < 1 || (max !== undefined && parsed > max)) {
+    throw createServiceError(errorMessage, 400);
+  }
+
+  return parsed;
+}
+
+function parsePagination(query = {}) {
+  const page = parsePaginationValue(query.page, "Page", 1);
+  const limit = parsePaginationValue(query.limit, "Limit", 10, 100);
+
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function parseEnumFilter(value, allowedValues, fieldName) {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string" || !allowedValues.has(value)) {
+    throw createServiceError(`Invalid ${fieldName} filter`, 400);
+  }
+
+  return value;
+}
+
+function buildOwnedOrderFilter(identityField, identityObjectId, query = {}) {
+  const filter = { [identityField]: identityObjectId };
+
+  const status = parseEnumFilter(query.status, ALLOWED_ORDER_STATUSES, "status");
+  if (status !== undefined) {
+    filter.status = status;
+  }
+
+  const paymentStatus = parseEnumFilter(
+    query.paymentStatus,
+    ALLOWED_PAYMENT_STATUSES,
+    "paymentStatus"
+  );
+  if (paymentStatus !== undefined) {
+    filter.paymentStatus = paymentStatus;
+  }
+
+  return filter;
+}
+
+function resolveOrderSort(sort) {
+  if (sort === undefined) {
+    return ALLOWED_ORDER_SORTS.newest;
+  }
+
+  if (typeof sort !== "string" || !Object.hasOwn(ALLOWED_ORDER_SORTS, sort)) {
+    throw createServiceError("Invalid sort option", 400);
+  }
+
+  return ALLOWED_ORDER_SORTS[sort];
+}
+
+async function listOwnedOrders(identityField, identityValue, query) {
+  const identityErrorMessage =
+    identityField === "buyerId" ? "Invalid buyer ID" : "Invalid operator ID";
+  assertValidObjectId(identityValue, identityErrorMessage);
+
+  const normalizedQuery = normalizeOrderQuery(query);
+  const identityObjectId = toObjectId(identityValue);
+  const { page, limit, skip } = parsePagination(normalizedQuery);
+  const filter = buildOwnedOrderFilter(identityField, identityObjectId, normalizedQuery);
+  const sort = resolveOrderSort(normalizedQuery.sort);
+
+  const [orders, totalCount] = await Promise.all([
+    Order.find(filter).sort(sort).skip(skip).limit(limit).lean(),
+    Order.countDocuments(filter),
+  ]);
+
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+
+  return {
+    orders,
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+  };
+}
+
+async function getOwnedOrderById(identityField, identityValue, orderId) {
+  const identityErrorMessage =
+    identityField === "buyerId" ? "Invalid buyer ID" : "Invalid operator ID";
+  assertValidObjectId(identityValue, identityErrorMessage);
+  assertValidObjectId(orderId, "Invalid order ID");
+
+  const order = await Order.findOne({
+    _id: toObjectId(orderId),
+    [identityField]: toObjectId(identityValue),
+  }).lean();
+
+  if (!order) {
+    throw createServiceError("Order not found", 404);
+  }
+
+  return order;
+}
+
+export async function getBuyerOrders(buyerId, query = {}) {
+  return listOwnedOrders("buyerId", buyerId, query);
+}
+
+export async function getBuyerOrderById(buyerId, orderId) {
+  return getOwnedOrderById("buyerId", buyerId, orderId);
+}
+
+export async function getOperatorOrders(operatorId, query = {}) {
+  return listOwnedOrders("operatorId", operatorId, query);
+}
+
+export async function getOperatorOrderById(operatorId, orderId) {
+  return getOwnedOrderById("operatorId", operatorId, orderId);
 }
