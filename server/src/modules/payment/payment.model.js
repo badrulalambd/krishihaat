@@ -96,6 +96,13 @@ const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ stripeCheckoutSessionId: 1 }, { unique: true });
 paymentSchema.index({ stripePaymentIntentId: 1 }, { unique: true, sparse: true });
+paymentSchema.index(
+  { orderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: "checkout_created" },
+  }
+);
 paymentSchema.index({ orderId: 1, createdAt: -1 });
 paymentSchema.index({ buyerId: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
