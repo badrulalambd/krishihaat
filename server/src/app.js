@@ -6,6 +6,7 @@ import morgan from "morgan";
 import authRoutes from "./modules/auth/auth.route.js";
 import cropRoutes from "./modules/crop/crop.route.js";
 import orderRoutes from "./modules/order/order.route.js";
+import batchRoutes from "./modules/batch/batch.route.js";
 
 const app = express();
 
@@ -45,6 +46,9 @@ app.use("/api/crops", cropRoutes);
 
 // Order routes
 app.use("/api/orders", orderRoutes);
+
+// Batch routes
+app.use("/api/batches", batchRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
