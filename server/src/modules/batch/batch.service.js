@@ -2,6 +2,23 @@ import mongoose from "mongoose";
 import Batch from "./batch.model.js";
 import Crop from "../crop/crop.model.js";
 
+const ALLOWED_CATEGORIES = new Set([
+  "Fruit",
+  "Vegetable",
+  "Rice & Grain",
+  "Fish",
+  "Honey & Dairy",
+  "Spice",
+]);
+
+const ALLOWED_SORTS = {
+  newest: { createdAt: -1 },
+  oldest: { createdAt: 1 },
+  "price-low": { pricePerKg: 1, createdAt: -1 },
+  "price-high": { pricePerKg: -1, createdAt: -1 },
+  "harvest-date": { harvestDate: 1, createdAt: -1 },
+};
+
 function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -90,6 +107,120 @@ async function getActiveCrop(cropId) {
   return crop;
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parsePagination(query = {}) {
+  const hasPage = query.page !== undefined && query.page !== "";
+  const hasLimit = query.limit !== undefined && query.limit !== "";
+
+  const page = hasPage ? Number(query.page) : 1;
+  const limit = hasLimit ? Number(query.limit) : 10;
+
+  if (!Number.isInteger(page) || page < 1) {
+    throw createServiceError("Page must be a positive integer", 400);
+  }
+
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw createServiceError("Limit must be an integer between 1 and 100", 400);
+  }
+
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function parsePrice(value, fieldName) {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw createServiceError(`${fieldName} must be a non-negative number`, 400);
+  }
+
+  return parsed;
+}
+
+function buildPublicBatchFilter(query = {}) {
+  const filter = {
+    status: "open",
+    $expr: { $gt: ["$availableKg", "$reservedKg"] },
+  };
+
+  if (query.cropId !== undefined && query.cropId !== "") {
+    assertValidObjectId(query.cropId, "Invalid crop ID", 400);
+    filter.cropId = toObjectId(query.cropId);
+  }
+
+  if (query.category !== undefined && query.category !== "") {
+    if (typeof query.category !== "string" || !ALLOWED_CATEGORIES.has(query.category)) {
+      throw createServiceError("Invalid category filter", 400);
+    }
+
+    filter.category = query.category;
+  }
+
+  if (query.district !== undefined && query.district !== "") {
+    if (typeof query.district !== "string" || !query.district.trim()) {
+      throw createServiceError("Invalid district filter", 400);
+    }
+
+    filter.district = { $regex: `^${escapeRegex(query.district.trim())}$`, $options: "i" };
+  }
+
+  const minPrice = parsePrice(query.minPrice, "Minimum price");
+  const maxPrice = parsePrice(query.maxPrice, "Maximum price");
+
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    throw createServiceError("Minimum price cannot be greater than maximum price", 400);
+  }
+
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    filter.pricePerKg = {};
+    if (minPrice !== undefined) {
+      filter.pricePerKg.$gte = minPrice;
+    }
+    if (maxPrice !== undefined) {
+      filter.pricePerKg.$lte = maxPrice;
+    }
+  }
+
+  if (query.search !== undefined && query.search !== "") {
+    if (typeof query.search !== "string") {
+      throw createServiceError("Invalid search query", 400);
+    }
+
+    const trimmedSearch = query.search.trim();
+    if (trimmedSearch) {
+      const searchRegex = { $regex: escapeRegex(trimmedSearch), $options: "i" };
+      filter.$or = [
+        { title: searchRegex },
+        { cropName: searchRegex },
+        { district: searchRegex },
+        { operatorName: searchRegex },
+        { farmName: searchRegex },
+      ];
+    }
+  }
+
+  return filter;
+}
+
+function resolveSort(sort) {
+  if (sort === undefined || sort === "") {
+    return ALLOWED_SORTS.newest;
+  }
+
+  const sortOption = ALLOWED_SORTS[sort];
+  if (!sortOption) {
+    throw createServiceError("Invalid sort option", 400);
+  }
+
+  return sortOption;
+}
+
 export async function createBatch(operatorId, data = {}) {
   const operator = await getVerifiedOperator(operatorId);
   const crop = await getActiveCrop(data.cropId);
@@ -116,6 +247,45 @@ export async function createBatch(operatorId, data = {}) {
     operatorEmail: operator.operatorEmail,
     farmName: operator.farmName,
   });
+
+  return batch;
+}
+
+export async function getBatches(query = {}) {
+  const { page, limit, skip } = parsePagination(query);
+  const filter = buildPublicBatchFilter(query);
+  const sort = resolveSort(query.sort);
+
+  const [batches, totalCount] = await Promise.all([
+    Batch.find(filter).sort(sort).skip(skip).limit(limit).lean(),
+    Batch.countDocuments(filter),
+  ]);
+
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+
+  return {
+    batches,
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+  };
+}
+
+export async function getBatchById(batchId) {
+  assertValidObjectId(batchId, "Invalid batch ID", 400);
+
+  const batch = await Batch.findOne({
+    _id: toObjectId(batchId),
+    status: "open",
+    $expr: { $gt: ["$availableKg", "$reservedKg"] },
+  }).lean();
+
+  if (!batch) {
+    throw createServiceError("Batch not found", 404);
+  }
 
   return batch;
 }
