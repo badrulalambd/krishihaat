@@ -4,6 +4,7 @@ import {
   getBuyerOrderById,
   getOperatorOrders,
   getOperatorOrderById,
+  updateOperatorOrderStatus,
 } from "./order.service.js";
 
 function normalizeControllerError(error) {
@@ -79,6 +80,34 @@ export async function getOperatorOrderByIdController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: "Order retrieved successfully",
+      data: order,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function dispatchOrderController(req, res, next) {
+  try {
+    const order = await updateOperatorOrderStatus(req.user.id, req.params.id, "dispatched");
+
+    return res.status(200).json({
+      success: true,
+      message: "Order dispatched successfully",
+      data: order,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function deliverOrderController(req, res, next) {
+  try {
+    const order = await updateOperatorOrderStatus(req.user.id, req.params.id, "delivered");
+
+    return res.status(200).json({
+      success: true,
+      message: "Order delivered successfully",
       data: order,
     });
   } catch (error) {

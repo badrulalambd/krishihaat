@@ -430,6 +430,10 @@ export async function updateOperatorOrderStatus(operatorId, orderId, nextStatus)
         throw createServiceError("Cannot update order status for a cancelled batch", 409);
       }
 
+      if (batch.status === "delivered") {
+        throw createServiceError("Fulfillment is already completed for this batch", 409);
+      }
+
       if (nextStatus === "dispatched") {
         if (order.status !== "confirmed") {
           throw createServiceError("Only confirmed orders can be dispatched", 409);

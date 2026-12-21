@@ -7,6 +7,8 @@ import {
   getBuyerOrderByIdController,
   getOperatorOrdersController,
   getOperatorOrderByIdController,
+  dispatchOrderController,
+  deliverOrderController,
 } from "./order.controller.js";
 
 const router = Router();
@@ -20,6 +22,18 @@ router.get(
   authMiddleware,
   authorizeRoles("operator"),
   getOperatorOrderByIdController
+);
+router.patch(
+  "/operator/:id/dispatch",
+  authMiddleware,
+  authorizeRoles("operator"),
+  dispatchOrderController
+);
+router.patch(
+  "/operator/:id/deliver",
+  authMiddleware,
+  authorizeRoles("operator"),
+  deliverOrderController
 );
 router.get("/:id", authMiddleware, authorizeRoles("user"), getBuyerOrderByIdController);
 
