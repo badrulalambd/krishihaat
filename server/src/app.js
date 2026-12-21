@@ -5,6 +5,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import authRoutes from "./modules/auth/auth.route.js";
 import cropRoutes from "./modules/crop/crop.route.js";
+import orderRoutes from "./modules/order/order.route.js";
 
 const app = express();
 
@@ -41,6 +42,9 @@ app.use("/api/auth", authRoutes);
 
 // Crop routes
 app.use("/api/crops", cropRoutes);
+
+// Order routes
+app.use("/api/orders", orderRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
