@@ -12,6 +12,8 @@ const startServer = async () => {
 
     const { default: Payment } = await import("./modules/payment/payment.model.js");
     await Payment.init();
+    const { default: PaymentEvent } = await import("./modules/payment/paymentEvent.model.js");
+    await PaymentEvent.init();
 
     app.listen(PORT, () => {
       console.log(`KrishiHaat API running on port ${PORT}`);

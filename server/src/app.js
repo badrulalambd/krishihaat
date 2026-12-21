@@ -8,6 +8,7 @@ import cropRoutes from "./modules/crop/crop.route.js";
 import orderRoutes from "./modules/order/order.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
 import paymentRoutes from "./modules/payment/payment.route.js";
+import { stripeWebhookController } from "./modules/payment/payment.webhook.controller.js";
 
 const app = express();
 
@@ -20,6 +21,13 @@ app.use(
     origin: process.env.CLIENT_URL,
     credentials: true,
   })
+);
+
+// Stripe webhook (must use raw body for signature verification; no auth)
+app.post(
+  "/api/payments/webhook",
+  express.raw({ type: "application/json" }),
+  stripeWebhookController
 );
 
 // Request parsing
