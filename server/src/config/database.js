@@ -3,11 +3,11 @@ import mongoose from "mongoose";
 
 const connectDatabase = async () => {
   try {
-    const connection = await mongoose.connect(process.env.MONGODB_URI);
+    const connection = await mongoose.connect(process.env.MONGODB_URI, {
+      dbName: process.env.MONGODB_DB || "krishihaat",
+    });
 
-    console.log(
-      `MongoDB connected: ${connection.connection.host}`
-    );
+    console.log(`MongoDB connected: ${connection.connection.host}`);
   } catch (error) {
     console.error("MongoDB connection failed:", error.message);
     process.exit(1);
@@ -15,3 +15,4 @@ const connectDatabase = async () => {
 };
 
 export default connectDatabase;
+
