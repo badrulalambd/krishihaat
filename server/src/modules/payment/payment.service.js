@@ -3,6 +3,15 @@ import Order from "../order/order.model.js";
 import Payment from "./payment.model.js";
 import { stripe, stripeCurrency, toStripeMinorUnits } from "../../config/stripe.js";
 
+const ACTIVE_PAYMENT_STATUSES = ["creating", "checkout_created"];
+// Request-rejection errors where Stripe definitively did not create a session.
+const DEFINITIVE_STRIPE_ERROR_TYPES = new Set([
+  "StripeInvalidRequestError",
+  "StripeAuthenticationError",
+  "StripePermissionError",
+  "StripeCardError",
+]);
+
 function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -60,55 +69,128 @@ function isStripeSessionComplete(session) {
   return session?.status === "complete";
 }
 
-async function expireStripeSession(sessionId) {
-  if (typeof sessionId !== "string" || !sessionId) {
-    return;
-  }
-
-  try {
-    await stripe.checkout.sessions.expire(sessionId);
-  } catch {
-    // Best-effort cleanup only; do not expose Stripe errors.
-  }
+function isDefinitiveStripeFailure(error) {
+  return DEFINITIVE_STRIPE_ERROR_TYPES.has(error?.type);
 }
 
-async function retrieveStripeSession(sessionId) {
+function buildIdempotencyKey(paymentId) {
+  return `krishihaat_checkout_${paymentId.toString()}`;
+}
+
+function buildSafePaymentResponse(payment, checkoutUrl, sessionId) {
+  return {
+    paymentId: payment._id.toString(),
+    checkoutUrl,
+    sessionId,
+    amount: payment.amount,
+    currency: payment.currency,
+  };
+}
+
+function buildCheckoutSessionParams(order, payment, clientUrl) {
+  return {
+    mode: "payment",
+    payment_method_types: ["card"],
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: payment.currency,
+          unit_amount: payment.amountMinor,
+          product_data: {
+            name: buildCheckoutProductName(order),
+          },
+        },
+      },
+    ],
+    customer_email: order.buyerEmail,
+    success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${clientUrl}/payment/cancel?order_id=${order._id.toString()}`,
+    metadata: {
+      orderId: order._id.toString(),
+      buyerId: order.buyerId.toString(),
+      paymentId: payment._id.toString(),
+    },
+  };
+}
+
+async function retrieveStripeSession(sessionId, { notFoundMessage, unavailableMessage }) {
   try {
     return await stripe.checkout.sessions.retrieve(sessionId);
-  } catch {
-    throw createServiceError("Unable to verify existing payment session", 502);
+  } catch (error) {
+    if (error?.statusCode === 404) {
+      throw createServiceError(notFoundMessage, 409);
+    }
+
+    throw createServiceError(unavailableMessage, 502);
   }
 }
 
-async function getExistingOpenCheckoutPayment(orderId) {
-  const existingPayment = await Payment.findOne({
-    orderId,
-    status: "checkout_created",
-  })
-    .sort({ createdAt: -1 })
-    .lean();
+async function markPaymentExpired(payment) {
+  const result = await Payment.updateOne(
+    { _id: payment._id, status: "checkout_created" },
+    { $set: { status: "expired", expiredAt: new Date() } }
+  );
 
-  if (!existingPayment) {
-    return null;
+  if (result.matchedCount !== 1) {
+    throw createServiceError("Payment session state could not be verified", 409);
+  }
+}
+
+async function markPaymentFailed(paymentId, reason) {
+  const result = await Payment.updateOne(
+    { _id: paymentId, status: "creating" },
+    {
+      $set: {
+        status: "failed",
+        failedAt: new Date(),
+        failureReason: reason,
+      },
+    }
+  );
+
+  if (result.matchedCount !== 1) {
+    throw createServiceError("Payment attempt could not be updated after a provider error", 500);
+  }
+}
+
+function assertSessionMatchesPayment(session, payment) {
+  const sessionCurrency =
+    typeof session?.currency === "string" ? session.currency.toLowerCase() : "";
+  const paymentCurrency =
+    typeof payment?.currency === "string" ? payment.currency.toLowerCase() : "";
+
+  if (sessionCurrency !== paymentCurrency) {
+    return false;
   }
 
-  const session = await retrieveStripeSession(existingPayment.stripeCheckoutSessionId);
+  if (session?.amount_total !== payment.amountMinor) {
+    return false;
+  }
 
-  if (isStripeSessionOpen(session) && typeof session.url === "string" && session.url) {
-    return {
-      paymentId: existingPayment._id.toString(),
-      checkoutUrl: session.url,
-      sessionId: existingPayment.stripeCheckoutSessionId,
-      amount: existingPayment.amount,
-      currency: existingPayment.currency,
-    };
+  return true;
+}
+
+async function resolveCheckoutCreatedPayment(payment) {
+  const session = await retrieveStripeSession(payment.stripeCheckoutSessionId, {
+    notFoundMessage: "Payment session could not be verified",
+    unavailableMessage: "Unable to verify existing payment session",
+  });
+
+  if (isStripeSessionOpen(session)) {
+    if (typeof session.url !== "string" || !session.url) {
+      throw createServiceError("Existing payment session is not payable", 409);
+    }
+
+    if (!assertSessionMatchesPayment(session, payment)) {
+      throw createServiceError("Existing payment session does not match the order payment", 409);
+    }
+
+    return buildSafePaymentResponse(payment, session.url, payment.stripeCheckoutSessionId);
   }
 
   if (isStripeSessionExpired(session)) {
-    await Payment.updateOne(
-      { _id: existingPayment._id, status: "checkout_created" },
-      { $set: { status: "expired", expiredAt: new Date() } }
-    );
+    await markPaymentExpired(payment);
     return null;
   }
 
@@ -122,7 +204,41 @@ async function getExistingOpenCheckoutPayment(orderId) {
   throw createServiceError("Existing payment session is not payable", 409);
 }
 
-export async function createCheckoutSessionForOrder(buyerId, orderId) {
+async function finalizeCreatingPayment(payment, session) {
+  if (!session?.id || typeof session.url !== "string" || !session.url) {
+    throw createServiceError("Payment session could not be created", 502);
+  }
+
+  if (!assertSessionMatchesPayment(session, payment)) {
+    throw createServiceError("Payment session does not match the order payment", 409);
+  }
+
+  const result = await Payment.updateOne(
+    { _id: payment._id, status: "creating" },
+    {
+      $set: {
+        status: "checkout_created",
+        stripeCheckoutSessionId: session.id,
+      },
+    }
+  );
+
+  if (result.matchedCount !== 1) {
+    const current = await Payment.findById(payment._id).lean();
+    if (
+      current?.status === "checkout_created" &&
+      current.stripeCheckoutSessionId === session.id
+    ) {
+      return buildSafePaymentResponse(current, session.url, session.id);
+    }
+
+    throw createServiceError("Payment session could not be finalized", 409);
+  }
+
+  return buildSafePaymentResponse(payment, session.url, session.id);
+}
+
+async function loadPayableOrder(buyerId, orderId) {
   assertValidObjectId(buyerId, "Invalid buyer ID");
   assertValidObjectId(orderId, "Invalid order ID");
 
@@ -151,97 +267,198 @@ export async function createCheckoutSessionForOrder(buyerId, orderId) {
     throw createServiceError("Order total amount is invalid", 409);
   }
 
-  const existingCheckout = await getExistingOpenCheckoutPayment(order._id);
-  if (existingCheckout) {
-    return existingCheckout;
-  }
+  return { order, amount, amountMinor };
+}
 
-  const latestOrder = await Order.findOne({
-    _id: orderObjectId,
-    buyerId: buyerObjectId,
-  }).lean();
-
-  if (!latestOrder) {
-    throw createServiceError("Order not found", 404);
-  }
-
-  if (latestOrder.status !== "pending" || latestOrder.paymentStatus !== "unpaid") {
+function assertOrderMatchesPayment(order, payment) {
+  if (order.status !== "pending" || order.paymentStatus !== "unpaid") {
     throw createServiceError("Only pending unpaid orders can be paid", 409);
   }
 
-  if (getTrustedOrderAmount(latestOrder) !== amount) {
+  const amount = getTrustedOrderAmount(order);
+
+  if (amount !== payment.amount) {
     throw createServiceError("Order amount changed; please retry payment", 409);
   }
 
-  const clientUrl = getClientUrl();
-  let session;
+  if (payment.currency !== stripeCurrency) {
+    throw createServiceError("Payment currency does not match the current configuration", 409);
+  }
 
+  let amountMinor;
   try {
-    session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      payment_method_types: ["card"],
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: stripeCurrency,
-            unit_amount: amountMinor,
-            product_data: {
-              name: buildCheckoutProductName(latestOrder),
-            },
-          },
-        },
-      ],
-      customer_email: latestOrder.buyerEmail,
-      success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${clientUrl}/payment/cancel?order_id=${latestOrder._id.toString()}`,
-      metadata: {
-        orderId: latestOrder._id.toString(),
-        buyerId: latestOrder.buyerId.toString(),
-      },
-    });
+    amountMinor = toStripeMinorUnits(amount, stripeCurrency);
   } catch {
-    throw createServiceError("Unable to create payment session", 502);
+    throw createServiceError("Order total amount is invalid", 409);
   }
 
-  if (!session?.id || typeof session.url !== "string" || !session.url) {
-    await expireStripeSession(session?.id);
-    throw createServiceError("Payment session could not be created", 502);
+  if (amountMinor !== payment.amountMinor) {
+    throw createServiceError("Order amount changed; please retry payment", 409);
   }
+}
+
+async function createStripeCheckoutSession(payment, order) {
+  const clientUrl = getClientUrl();
+  const params = buildCheckoutSessionParams(order, payment, clientUrl);
+  const idempotencyKey = buildIdempotencyKey(payment._id);
 
   try {
-    const payment = await Payment.create({
+    return await stripe.checkout.sessions.create(params, { idempotencyKey });
+  } catch (error) {
+    // Rate limit is retryable; preserve the same attempt/idempotency key.
+    if (error?.type === "StripeRateLimitError") {
+      throw createServiceError("Payment session creation is pending verification; please retry", 503);
+    }
+
+    // An in-flight request with the same idempotency key may still succeed.
+    // Preserve the creating attempt; do not mark failed or create a new attempt.
+    if (error?.type === "StripeIdempotencyError" && error?.code === "idempotency_key_in_use") {
+      throw createServiceError("Payment session creation is pending verification; please retry", 503);
+    }
+
+    // Idempotency parameter mismatch indicates a conflicting reuse of the same key.
+    // Preserve the existing attempt for investigation; do not fail it or create a new attempt.
+    if (error?.type === "StripeIdempotencyError") {
+      throw createServiceError("Payment session could not be verified; please retry later", 409);
+    }
+
+    if (isDefinitiveStripeFailure(error)) {
+      try {
+        await markPaymentFailed(payment._id, "Stripe rejected the checkout session request");
+      } catch (markError) {
+        if (markError?.statusCode) {
+          throw markError;
+        }
+
+        throw createServiceError("Payment attempt could not be updated after a provider error", 500);
+      }
+
+      throw createServiceError("Unable to create payment session", 502);
+    }
+
+    // Ambiguous/network/timeout/API errors: preserve the creating attempt so the same
+    // payment record and idempotency key can be retried safely.
+    throw createServiceError("Payment session creation is pending verification; please retry", 503);
+  }
+}
+
+async function resumeCreatingPayment(payment, buyerId, orderId) {
+  const { order } = await loadPayableOrder(buyerId, orderId);
+  assertOrderMatchesPayment(order, payment);
+
+  if (typeof payment.stripeCheckoutSessionId === "string" && payment.stripeCheckoutSessionId.trim()) {
+    const session = await retrieveStripeSession(payment.stripeCheckoutSessionId, {
+      notFoundMessage: "Payment session could not be verified",
+      unavailableMessage: "Unable to verify existing payment session",
+    });
+
+    if (isStripeSessionOpen(session)) {
+      return finalizeCreatingPayment(payment, session);
+    }
+
+    if (isStripeSessionExpired(session)) {
+      const result = await Payment.updateOne(
+        { _id: payment._id, status: "creating" },
+        { $set: { status: "expired", expiredAt: new Date() } }
+      );
+
+      if (result.matchedCount !== 1) {
+        throw createServiceError("Payment session state could not be verified", 409);
+      }
+
+      return null;
+    }
+
+    if (isStripeSessionComplete(session)) {
+      throw createServiceError(
+        "Payment is already completed or awaiting confirmation for this order",
+        409
+      );
+    }
+
+    throw createServiceError("Existing payment session is not payable", 409);
+  }
+
+  const session = await createStripeCheckoutSession(payment, order);
+  return finalizeCreatingPayment(payment, session);
+}
+
+async function getActivePayment(orderId) {
+  return Payment.findOne({
+    orderId,
+    status: { $in: ACTIVE_PAYMENT_STATUSES },
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+export async function createCheckoutSessionForOrder(buyerId, orderId) {
+  const { order, amount, amountMinor } = await loadPayableOrder(buyerId, orderId);
+
+  const existingActive = await getActivePayment(order._id);
+  if (existingActive) {
+    if (existingActive.status === "checkout_created") {
+      const existingCheckout = await resolveCheckoutCreatedPayment(existingActive);
+      if (existingCheckout) {
+        return existingCheckout;
+      }
+      // Expired checkout_created was marked expired; fall through to create a fresh attempt.
+    } else if (existingActive.status === "creating") {
+      const resumed = await resumeCreatingPayment(existingActive, buyerId, orderId);
+      if (resumed) {
+        return resumed;
+      }
+      // Creating attempt was reconciled as expired; fall through to create a fresh attempt.
+    }
+  }
+
+  // Re-read order before creating a new durable attempt.
+  const { order: latestOrder, amount: latestAmount, amountMinor: latestAmountMinor } =
+    await loadPayableOrder(buyerId, orderId);
+
+  // Guard against amount drift between reads.
+  if (latestAmount !== amount || latestAmountMinor !== amountMinor) {
+    throw createServiceError("Order amount changed; please retry payment", 409);
+  }
+
+  let payment;
+  try {
+    payment = await Payment.create({
       orderId: latestOrder._id,
       buyerId: latestOrder.buyerId,
       operatorId: latestOrder.operatorId,
       batchId: latestOrder.batchId,
       provider: "stripe",
       currency: stripeCurrency,
-      amount,
-      amountMinor,
-      status: "checkout_created",
-      stripeCheckoutSessionId: session.id,
+      amount: latestAmount,
+      amountMinor: latestAmountMinor,
+      status: "creating",
     });
-
-    return {
-      paymentId: payment._id.toString(),
-      checkoutUrl: session.url,
-      sessionId: session.id,
-      amount,
-      currency: stripeCurrency,
-    };
   } catch (error) {
-    await expireStripeSession(session.id);
-
     if (error?.code === 11000) {
-      const recoveredCheckout = await getExistingOpenCheckoutPayment(latestOrder._id);
-      if (recoveredCheckout) {
-        return recoveredCheckout;
+      const raced = await getActivePayment(latestOrder._id);
+      if (raced?.status === "checkout_created") {
+        const recovered = await resolveCheckoutCreatedPayment(raced);
+        if (recovered) {
+          return recovered;
+        }
+        throw createServiceError("A payment session already exists for this order", 409);
+      }
+
+      if (raced?.status === "creating") {
+        const resumed = await resumeCreatingPayment(raced, buyerId, orderId);
+        if (resumed) {
+          return resumed;
+        }
+        throw createServiceError("Payment session could not be created; please retry", 409);
       }
 
       throw createServiceError("A payment session already exists for this order", 409);
     }
 
-    throw createServiceError("Payment session could not be saved", 500);
+    throw createServiceError("Payment session could not be created", 500);
   }
+
+  const session = await createStripeCheckoutSession(payment, latestOrder);
+  return finalizeCreatingPayment(payment, session);
 }
