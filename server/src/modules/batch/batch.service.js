@@ -19,6 +19,8 @@ const ALLOWED_SORTS = {
   "harvest-date": { harvestDate: 1, createdAt: -1 },
 };
 
+const ALLOWED_STATUSES = new Set(["open", "dispatched", "delivered", "cancelled"]);
+
 function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -93,6 +95,27 @@ async function getVerifiedOperator(operatorId) {
     operatorEmail: operator.email,
     farmName: operator.farmName,
   };
+}
+
+async function getOperatorForListing(operatorId) {
+  assertValidObjectId(operatorId, "Invalid authenticated identity", 401);
+
+  const operatorObjectId = toObjectId(operatorId);
+  const usersCollection = mongoose.connection.db.collection("users");
+  const operator = await usersCollection.findOne(
+    { _id: operatorObjectId },
+    { projection: { _id: 1, role: 1 } }
+  );
+
+  if (!operator) {
+    throw createServiceError("Authenticated operator was not found", 401);
+  }
+
+  if (operator.role !== "operator") {
+    throw createServiceError("Only operators can view operator batches", 403);
+  }
+
+  return operatorObjectId;
 }
 
 async function getActiveCrop(cropId) {
@@ -288,4 +311,74 @@ export async function getBatchById(batchId) {
   }
 
   return batch;
+}
+
+function buildOperatorBatchFilter(operatorObjectId, query = {}) {
+  const filter = {
+    operatorId: operatorObjectId,
+  };
+
+  if (query.status !== undefined && query.status !== "") {
+    if (typeof query.status !== "string" || !ALLOWED_STATUSES.has(query.status)) {
+      throw createServiceError("Invalid status filter", 400);
+    }
+
+    filter.status = query.status;
+  }
+
+  if (query.cropId !== undefined && query.cropId !== "") {
+    assertValidObjectId(query.cropId, "Invalid crop ID", 400);
+    filter.cropId = toObjectId(query.cropId);
+  }
+
+  if (query.category !== undefined && query.category !== "") {
+    if (typeof query.category !== "string" || !ALLOWED_CATEGORIES.has(query.category)) {
+      throw createServiceError("Invalid category filter", 400);
+    }
+
+    filter.category = query.category;
+  }
+
+  if (query.search !== undefined && query.search !== "") {
+    if (typeof query.search !== "string") {
+      throw createServiceError("Invalid search query", 400);
+    }
+
+    const trimmedSearch = query.search.trim();
+    if (trimmedSearch) {
+      const searchRegex = { $regex: escapeRegex(trimmedSearch), $options: "i" };
+      filter.$or = [
+        { title: searchRegex },
+        { cropName: searchRegex },
+        { district: searchRegex },
+        { farmName: searchRegex },
+      ];
+    }
+  }
+
+  return filter;
+}
+
+export async function getOperatorBatches(operatorId, query = {}) {
+  const operatorObjectId = await getOperatorForListing(operatorId);
+  const { page, limit, skip } = parsePagination(query);
+  const filter = buildOperatorBatchFilter(operatorObjectId, query);
+  const sort = resolveSort(query.sort);
+
+  const [batches, totalCount] = await Promise.all([
+    Batch.find(filter).sort(sort).skip(skip).limit(limit).lean(),
+    Batch.countDocuments(filter),
+  ]);
+
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+
+  return {
+    batches,
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+  };
 }
