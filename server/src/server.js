@@ -10,6 +10,9 @@ const startServer = async () => {
   try {
     await connectDatabase();
 
+    const { default: Payment } = await import("./modules/payment/payment.model.js");
+    await Payment.init();
+
     app.listen(PORT, () => {
       console.log(`KrishiHaat API running on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || "development"}`);

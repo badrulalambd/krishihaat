@@ -7,6 +7,7 @@ import authRoutes from "./modules/auth/auth.route.js";
 import cropRoutes from "./modules/crop/crop.route.js";
 import orderRoutes from "./modules/order/order.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
+import paymentRoutes from "./modules/payment/payment.route.js";
 
 const app = express();
 
@@ -49,6 +50,9 @@ app.use("/api/orders", orderRoutes);
 
 // Batch routes
 app.use("/api/batches", batchRoutes);
+
+// Payment routes
+app.use("/api/payments", paymentRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
