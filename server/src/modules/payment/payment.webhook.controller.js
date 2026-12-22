@@ -68,6 +68,14 @@ export async function stripeWebhookController(req, res) {
       });
     }
 
+    if (statusCode === 503) {
+      // Retryable reconciliation/state-verification failure; do not acknowledge as processed.
+      return res.status(503).json({
+        success: false,
+        message: "Webhook processing temporarily unavailable",
+      });
+    }
+
     return res.status(500).json({
       success: false,
       message: "Webhook processing failed",

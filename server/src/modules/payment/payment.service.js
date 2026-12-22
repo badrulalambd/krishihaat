@@ -171,7 +171,51 @@ function assertSessionMatchesPayment(session, payment) {
   return true;
 }
 
-async function resolveCheckoutCreatedPayment(payment) {
+function assertSessionMetadataMatchesTrustedRecords(session, payment, order) {
+  const metadata =
+    session?.metadata && typeof session.metadata === "object" && !Array.isArray(session.metadata)
+      ? session.metadata
+      : null;
+
+  const metadataPaymentId =
+    typeof metadata?.paymentId === "string" ? metadata.paymentId.trim() : "";
+  const metadataOrderId = typeof metadata?.orderId === "string" ? metadata.orderId.trim() : "";
+  const metadataBuyerId = typeof metadata?.buyerId === "string" ? metadata.buyerId.trim() : "";
+
+  if (!metadataPaymentId || !metadataOrderId || !metadataBuyerId) {
+    throw createServiceError("Existing payment session does not match the order payment", 409);
+  }
+
+  if (
+    !mongoose.isValidObjectId(metadataPaymentId) ||
+    !mongoose.isValidObjectId(metadataOrderId) ||
+    !mongoose.isValidObjectId(metadataBuyerId)
+  ) {
+    throw createServiceError("Existing payment session does not match the order payment", 409);
+  }
+
+  const paymentId = payment._id.toString();
+  const paymentOrderId = payment.orderId.toString();
+  const paymentBuyerId = payment.buyerId.toString();
+  const orderId = order._id.toString();
+  const orderBuyerId = order.buyerId.toString();
+
+  if (metadataPaymentId !== paymentId) {
+    throw createServiceError("Existing payment session does not match the order payment", 409);
+  }
+
+  if (metadataOrderId !== paymentOrderId || metadataOrderId !== orderId) {
+    throw createServiceError("Existing payment session does not match the order payment", 409);
+  }
+
+  if (metadataBuyerId !== paymentBuyerId || metadataBuyerId !== orderBuyerId) {
+    throw createServiceError("Existing payment session does not match the order payment", 409);
+  }
+}
+
+async function resolveCheckoutCreatedPayment(payment, { buyerId, orderId }) {
+  const order = await loadTrustedPayableOrderForPayment({ buyerId, orderId, payment });
+
   const session = await retrieveStripeSession(payment.stripeCheckoutSessionId, {
     notFoundMessage: "Payment session could not be verified",
     unavailableMessage: "Unable to verify existing payment session",
@@ -185,6 +229,8 @@ async function resolveCheckoutCreatedPayment(payment) {
     if (!assertSessionMatchesPayment(session, payment)) {
       throw createServiceError("Existing payment session does not match the order payment", 409);
     }
+
+    assertSessionMetadataMatchesTrustedRecords(session, payment, order);
 
     return buildSafePaymentResponse(payment, session.url, payment.stripeCheckoutSessionId);
   }
@@ -204,14 +250,18 @@ async function resolveCheckoutCreatedPayment(payment) {
   throw createServiceError("Existing payment session is not payable", 409);
 }
 
-async function finalizeCreatingPayment(payment, session) {
+async function finalizeCreatingPayment(payment, session, { buyerId, orderId }) {
   if (!session?.id || typeof session.url !== "string" || !session.url) {
     throw createServiceError("Payment session could not be created", 502);
   }
 
+  const order = await loadTrustedPayableOrderForPayment({ buyerId, orderId, payment });
+
   if (!assertSessionMatchesPayment(session, payment)) {
     throw createServiceError("Payment session does not match the order payment", 409);
   }
+
+  assertSessionMetadataMatchesTrustedRecords(session, payment, order);
 
   const result = await Payment.updateOne(
     { _id: payment._id, status: "creating" },
@@ -297,6 +347,27 @@ function assertOrderMatchesPayment(order, payment) {
   }
 }
 
+async function loadTrustedPayableOrderForPayment({ buyerId, orderId, payment }) {
+  const { order } = await loadPayableOrder(buyerId, orderId);
+
+  if (payment.orderId.toString() !== order._id.toString()) {
+    throw createServiceError("Payment session does not match the order payment", 409);
+  }
+
+  if (
+    payment.buyerId.toString() !== buyerId.toString() ||
+    order.buyerId.toString() !== buyerId.toString() ||
+    payment.buyerId.toString() !== order.buyerId.toString()
+  ) {
+    throw createServiceError("Payment session does not match the order payment", 409);
+  }
+
+  // Re-validates pending/unpaid state and trusted amount/currency consistency.
+  assertOrderMatchesPayment(order, payment);
+
+  return order;
+}
+
 async function createStripeCheckoutSession(payment, order) {
   const clientUrl = getClientUrl();
   const params = buildCheckoutSessionParams(order, payment, clientUrl);
@@ -353,7 +424,7 @@ async function resumeCreatingPayment(payment, buyerId, orderId) {
     });
 
     if (isStripeSessionOpen(session)) {
-      return finalizeCreatingPayment(payment, session);
+      return finalizeCreatingPayment(payment, session, { buyerId, orderId });
     }
 
     if (isStripeSessionExpired(session)) {
@@ -380,7 +451,7 @@ async function resumeCreatingPayment(payment, buyerId, orderId) {
   }
 
   const session = await createStripeCheckoutSession(payment, order);
-  return finalizeCreatingPayment(payment, session);
+  return finalizeCreatingPayment(payment, session, { buyerId, orderId });
 }
 
 async function getActivePayment(orderId) {
@@ -398,7 +469,10 @@ export async function createCheckoutSessionForOrder(buyerId, orderId) {
   const existingActive = await getActivePayment(order._id);
   if (existingActive) {
     if (existingActive.status === "checkout_created") {
-      const existingCheckout = await resolveCheckoutCreatedPayment(existingActive);
+      const existingCheckout = await resolveCheckoutCreatedPayment(existingActive, {
+        buyerId,
+        orderId,
+      });
       if (existingCheckout) {
         return existingCheckout;
       }
@@ -438,7 +512,10 @@ export async function createCheckoutSessionForOrder(buyerId, orderId) {
     if (error?.code === 11000) {
       const raced = await getActivePayment(latestOrder._id);
       if (raced?.status === "checkout_created") {
-        const recovered = await resolveCheckoutCreatedPayment(raced);
+        const recovered = await resolveCheckoutCreatedPayment(raced, {
+          buyerId,
+          orderId,
+        });
         if (recovered) {
           return recovered;
         }
@@ -460,5 +537,5 @@ export async function createCheckoutSessionForOrder(buyerId, orderId) {
   }
 
   const session = await createStripeCheckoutSession(payment, latestOrder);
-  return finalizeCreatingPayment(payment, session);
+  return finalizeCreatingPayment(payment, session, { buyerId, orderId });
 }

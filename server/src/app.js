@@ -9,6 +9,7 @@ import orderRoutes from "./modules/order/order.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
 import paymentRoutes from "./modules/payment/payment.route.js";
 import { stripeWebhookController } from "./modules/payment/payment.webhook.controller.js";
+import errorMiddleware from "./middlewares/error.middleware.js";
 
 const app = express();
 
@@ -69,5 +70,8 @@ app.use((req, res) => {
     message: "API route not found",
   });
 });
+
+// Centralized error handler (must be registered after routes and 404 handler)
+app.use(errorMiddleware);
 
 export default app;
