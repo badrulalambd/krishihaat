@@ -25,6 +25,11 @@ async function getFeaturedBatches(): Promise<{ batches: FeaturedBatch[]; error: 
     }
 
     const payload = (await response.json()) as BatchesApiResponse;
+
+    if (payload?.success !== true) {
+      return { batches: [], error: true };
+    }
+
     const batches = Array.isArray(payload?.data?.batches) ? payload.data.batches : [];
 
     return { batches: batches.slice(0, 4), error: false };
