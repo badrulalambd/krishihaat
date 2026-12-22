@@ -21,7 +21,11 @@ export const metadata: Metadata = {
     "KrishiHaat is a modern agricultural marketplace connecting farmers, operators, and buyers with trusted produce and transparent trade.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html
       lang="en"
