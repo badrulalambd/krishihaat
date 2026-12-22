@@ -4,6 +4,7 @@ import Payment from "./payment.model.js";
 import { stripe, stripeCurrency, toStripeMinorUnits } from "../../config/stripe.js";
 
 const ACTIVE_PAYMENT_STATUSES = ["creating", "checkout_created"];
+const MAX_CREATING_ATTEMPT_STRIPE_RETRY_AGE_MS = 20 * 60 * 60 * 1000; // 20 hours (conservative; Stripe idempotency keys retained >=24h)
 // Request-rejection errors where Stripe definitively did not create a session.
 const DEFINITIVE_STRIPE_ERROR_TYPES = new Set([
   "StripeInvalidRequestError",
@@ -75,6 +76,27 @@ function isDefinitiveStripeFailure(error) {
 
 function buildIdempotencyKey(paymentId) {
   return `krishihaat_checkout_${paymentId.toString()}`;
+}
+
+function getCreatingAttemptAgeMs(payment) {
+  const createdAt = payment?.createdAt;
+  const createdAtMs = createdAt instanceof Date ? createdAt.getTime() : new Date(createdAt).getTime();
+  if (!Number.isFinite(createdAtMs)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (createdAtMs > Date.now()) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return Date.now() - createdAtMs;
+}
+
+function assertCreatingAttemptRetryAgeAllowed(payment) {
+  if (getCreatingAttemptAgeMs(payment) >= MAX_CREATING_ATTEMPT_STRIPE_RETRY_AGE_MS) {
+    throw createServiceError(
+      "Payment session creation requires reconciliation because the previous attempt is too old to retry safely",
+      409
+    );
+  }
 }
 
 function buildSafePaymentResponse(payment, checkoutUrl, sessionId) {
@@ -450,6 +472,9 @@ async function resumeCreatingPayment(payment, buyerId, orderId) {
     throw createServiceError("Existing payment session is not payable", 409);
   }
 
+  // Guard: do not reuse the same Stripe idempotency key for an old no-session creating attempt.
+  assertCreatingAttemptRetryAgeAllowed(payment);
+
   const session = await createStripeCheckoutSession(payment, order);
   return finalizeCreatingPayment(payment, session, { buyerId, orderId });
 }
@@ -538,4 +563,46 @@ export async function createCheckoutSessionForOrder(buyerId, orderId) {
 
   const session = await createStripeCheckoutSession(payment, latestOrder);
   return finalizeCreatingPayment(payment, session, { buyerId, orderId });
+}
+
+export async function getPaymentStatusForBuyerOrder(buyerId, orderId) {
+  assertValidObjectId(buyerId, "Invalid buyer ID");
+  assertValidObjectId(orderId, "Invalid order ID");
+
+  const buyerObjectId = toObjectId(buyerId);
+  const orderObjectId = toObjectId(orderId);
+
+  const order = await Order.findOne({
+    _id: orderObjectId,
+    buyerId: buyerObjectId,
+  })
+    .select({ _id: 1 })
+    .lean();
+
+  if (!order) {
+    throw createServiceError("Order not found", 404);
+  }
+
+  const payment = await Payment.findOne({
+    orderId: orderObjectId,
+    buyerId: buyerObjectId,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  if (!payment) {
+    throw createServiceError("Payment not found for this order", 404);
+  }
+
+  return {
+    paymentId: payment._id.toString(),
+    orderId: payment.orderId.toString(),
+    status: payment.status,
+    amount: payment.amount,
+    currency: payment.currency,
+    createdAt: payment.createdAt,
+    paidAt: payment.paidAt ?? null,
+    failedAt: payment.failedAt ?? null,
+    expiredAt: payment.expiredAt ?? null,
+  };
 }

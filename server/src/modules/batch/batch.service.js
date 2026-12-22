@@ -493,6 +493,22 @@ export async function getOperatorBatches(operatorId, query = {}) {
   };
 }
 
+export async function getOperatorBatchById(operatorId, batchId) {
+  const operatorObjectId = await getOperatorForListing(operatorId);
+  assertValidObjectId(batchId, "Invalid batch ID", 400);
+
+  const batch = await Batch.findOne({
+    _id: toObjectId(batchId),
+    operatorId: operatorObjectId,
+  }).lean();
+
+  if (!batch) {
+    throw createServiceError("Batch not found", 404);
+  }
+
+  return batch;
+}
+
 export async function updateBatch(operatorId, batchId, data = {}) {
   const operatorObjectId = await getOperatorForListing(operatorId);
   assertValidObjectId(batchId, "Invalid batch ID", 400);

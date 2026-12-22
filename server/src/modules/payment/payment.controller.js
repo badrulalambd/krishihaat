@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
-import { createCheckoutSessionForOrder } from "./payment.service.js";
+import {
+  createCheckoutSessionForOrder,
+  getPaymentStatusForBuyerOrder,
+} from "./payment.service.js";
 
 function normalizeControllerError(error) {
   if (error && Number.isInteger(error.statusCode) && error.message) {
@@ -55,6 +58,20 @@ export async function createCheckoutSessionController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: "Checkout session created successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function getPaymentStatusByOrderController(req, res, next) {
+  try {
+    const result = await getPaymentStatusForBuyerOrder(req.user.id, req.params.orderId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment status retrieved successfully",
       data: result,
     });
   } catch (error) {

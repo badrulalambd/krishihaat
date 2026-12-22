@@ -1,6 +1,6 @@
 import { Router } from "express";
 import authMiddleware from "../../middlewares/auth.middleware.js";
-import { authorizeRoles } from "../../middlewares/role.middleware.js";
+import { authorizeRoles, requireVerifiedOperator } from "../../middlewares/role.middleware.js";
 import {
   createOrderController,
   getBuyerOrdersController,
@@ -16,23 +16,23 @@ const router = Router();
 router.post("/", authMiddleware, authorizeRoles("user"), createOrderController);
 
 router.get("/", authMiddleware, authorizeRoles("user"), getBuyerOrdersController);
-router.get("/operator", authMiddleware, authorizeRoles("operator"), getOperatorOrdersController);
+router.get("/operator", authMiddleware, requireVerifiedOperator, getOperatorOrdersController);
 router.get(
   "/operator/:id",
   authMiddleware,
-  authorizeRoles("operator"),
+  requireVerifiedOperator,
   getOperatorOrderByIdController
 );
 router.patch(
   "/operator/:id/dispatch",
   authMiddleware,
-  authorizeRoles("operator"),
+  requireVerifiedOperator,
   dispatchOrderController
 );
 router.patch(
   "/operator/:id/deliver",
   authMiddleware,
-  authorizeRoles("operator"),
+  requireVerifiedOperator,
   deliverOrderController
 );
 router.get("/:id", authMiddleware, authorizeRoles("user"), getBuyerOrderByIdController);

@@ -363,6 +363,10 @@ async function tryRecoverStrandedCreatingPayment({ session, dbSession }) {
     return { ignoreReason: mismatch };
   }
 
+  if (order.status !== "pending" || order.paymentStatus !== "unpaid") {
+    return { ignoreReason: "Order is not eligible for payment recovery" };
+  }
+
   const attachResult = await Payment.updateOne(
     {
       _id: candidate._id,

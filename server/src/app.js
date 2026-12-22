@@ -8,6 +8,8 @@ import cropRoutes from "./modules/crop/crop.route.js";
 import orderRoutes from "./modules/order/order.route.js";
 import batchRoutes from "./modules/batch/batch.route.js";
 import paymentRoutes from "./modules/payment/payment.route.js";
+import userRoutes from "./modules/user/user.route.js";
+import adminRoutes from "./modules/admin/admin.route.js";
 import { stripeWebhookController } from "./modules/payment/payment.webhook.controller.js";
 import errorMiddleware from "./middlewares/error.middleware.js";
 
@@ -62,6 +64,12 @@ app.use("/api/batches", batchRoutes);
 
 // Payment routes
 app.use("/api/payments", paymentRoutes);
+
+// User routes
+app.use("/api/users", userRoutes);
+
+// Admin routes
+app.use("/api/admin", adminRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
