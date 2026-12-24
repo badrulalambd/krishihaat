@@ -7,6 +7,7 @@ import {
 import { MarketplaceFilters } from "@/components/batches/marketplace-filters";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { MarketplacePagination } from "@/components/batches/marketplace-pagination";
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 12;
@@ -50,10 +51,10 @@ type BatchesApiResponse = {
 
 type BatchesResult =
   | {
-      status: "success";
-      batches: FeaturedBatch[];
-      pagination: BatchPagination;
-    }
+    status: "success";
+    batches: FeaturedBatch[];
+    pagination: BatchPagination;
+  }
   | { status: "error" };
 
 function firstParam(
@@ -217,6 +218,7 @@ function hasActiveFilters(params: URLSearchParams): boolean {
   );
 }
 
+
 async function getBatches(
   params: URLSearchParams
 ): Promise<BatchesResult> {
@@ -248,40 +250,21 @@ async function getBatches(
     const batches = payload.data.batches;
     const rawPagination = payload.data.pagination;
 
-    const pageSize = parsePositiveInteger(
-      params.get("limit") ?? undefined,
-      DEFAULT_LIMIT,
-      MAX_LIMIT
-    );
-
-    const currentPage = parsePositiveInteger(
-      params.get("page") ?? undefined,
-      DEFAULT_PAGE
-    );
-
-    const pagination: BatchPagination = isValidPagination(
-      rawPagination
-    )
-      ? rawPagination
-      : {
-          totalCount: batches.length,
-          currentPage,
-          pageSize,
-          totalPages:
-            batches.length > 0
-              ? Math.ceil(batches.length / pageSize)
-              : 0,
-        };
+    // Require valid pagination metadata from the backend.
+    if (!isValidPagination(rawPagination)) {
+      return { status: "error" };
+    }
 
     return {
       status: "success",
       batches,
-      pagination,
+      pagination: rawPagination,
     };
   } catch {
     return { status: "error" };
   }
 }
+
 
 export default async function BatchesPage({
   searchParams,
@@ -416,6 +399,14 @@ export default async function BatchesPage({
                 batch={batch}
               />
             ))}
+            {/* Pagination..... */}
+            {result.status === "success" && (
+              <MarketplacePagination
+                currentPage={result.pagination.currentPage}
+                totalPages={result.pagination.totalPages}
+                currentParams={apiParams.toString()}
+              />
+            )}
           </div>
         ) : (
           /* Empty state */
