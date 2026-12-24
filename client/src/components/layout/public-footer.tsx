@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Leaf } from "lucide-react";
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 const footerLinks = [
   { href: "/", label: "Home" },
   { href: "/batches", label: "Browse Harvest" },
@@ -10,7 +12,6 @@ const footerLinks = [
 ];
 
 export function PublicFooter() {
-  const year = new Date().getFullYear();
 
   return (
     <footer className="border-t border-border bg-[#FBFCF9]">
@@ -77,7 +78,7 @@ export function PublicFooter() {
 
       <div className="border-t border-border/80">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-4 py-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <p>© {year} KrishiHaat. All rights reserved.</p>
+          <p>© {CURRENT_YEAR} KrishiHaat. All rights reserved.</p>
           <p className="flex items-center gap-2">
             <span className="inline-block size-1.5 rounded-full bg-brand-gold" aria-hidden="true" />
             Growing trust in every harvest.

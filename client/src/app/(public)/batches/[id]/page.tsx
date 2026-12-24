@@ -1,11 +1,11 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PreOrderForm } from "@/components/batches/pre-order-form";
 import {
   ArrowLeft,
   CalendarDays,
   CheckCircle2,
-  Clock,
   Leaf,
   MapPin,
   Package,
@@ -316,24 +316,18 @@ export default async function BatchDetailsPage({
                 </div>
               </div>
             </div>
-
-            {/* Pre-order status */}
-            <div className="mt-5 rounded-xl border border-brand-green/15 bg-brand-green/5 p-4">
-              <div className="flex items-start gap-3">
-                <Clock className="mt-0.5 size-5 shrink-0 text-brand-green" />
-                <div>
-                  <p className="font-semibold text-brand-ink">
-                    Pre-order checkout coming soon
-                  </p>
-                  <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                    You can explore the harvest details now. The buyer
-                    ordering and payment flow will be connected in a
-                    later development phase.
-                  </p>
-                </div>
-              </div>
-            </div>
           </div>
+        </div>
+
+        <div className="mt-8">
+          <PreOrderForm
+            _id={batch._id}
+            cropName={batch.cropName}
+            pricePerKg={batch.pricePerKg}
+            deliveryCharge={batch.deliveryCharge}
+            minOrderKg={batch.minOrderKg}
+            availableKg={availableKg}
+          />
         </div>
       </div>
     </div>
