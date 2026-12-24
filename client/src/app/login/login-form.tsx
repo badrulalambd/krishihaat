@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { z } from "zod";
@@ -36,6 +36,29 @@ const initialFormState: FormState = {
   password: "",
 };
 
+const JWT_STORAGE_KEY = "krishihaat_jwt";
+const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
+const SESSION_TOKEN_ERROR =
+  "We couldn't refresh your session token. Please sign in again to continue.";
+
+type LoginFormProps = {
+  returnTo?: string;
+};
+
+async function storeSessionJwt() {
+  const { data, error } = await authClient.$fetch<{ token: string }>("/token", {
+    method: "GET",
+  });
+
+  if (error || !data?.token) {
+    return false;
+  }
+
+  sessionStorage.setItem(JWT_STORAGE_KEY, data.token);
+  window.dispatchEvent(new Event(JWT_CHANGE_EVENT));
+  return true;
+}
+
 function getFieldErrors(values: FormState) {
   const result = loginSchema.safeParse(values);
   if (result.success) {
@@ -52,13 +75,50 @@ function getFieldErrors(values: FormState) {
   return fieldErrors;
 }
 
-export function LoginForm() {
+export function LoginForm({ returnTo = "/dashboard" }: LoginFormProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(initialFormState);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let hadSession = false;
+
+    async function restoreExistingSession() {
+      try {
+        const { data: session } = await authClient.getSession();
+        if (!session || cancelled) {
+          return;
+        }
+        hadSession = true;
+
+        const jwtStored = await storeSessionJwt();
+        if (!jwtStored) {
+          if (!cancelled) {
+            setFormError(SESSION_TOKEN_ERROR);
+          }
+          return;
+        }
+
+        if (!cancelled) {
+          router.replace(returnTo);
+          router.refresh();
+        }
+      } catch {
+        if (hadSession && !cancelled) {
+          setFormError(SESSION_TOKEN_ERROR);
+        }
+      }
+    }
+
+    void restoreExistingSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [returnTo, router]);
 
   function updateField<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -100,7 +160,13 @@ export function LoginForm() {
         return;
       }
 
-      router.push("/dashboard");
+      const jwtStored = await storeSessionJwt();
+      if (!jwtStored) {
+        setFormError(SESSION_TOKEN_ERROR);
+        return;
+      }
+
+      router.push(returnTo);
       router.refresh();
     } catch {
       setFormError("Something went wrong while signing in. Please try again.");

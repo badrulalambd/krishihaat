@@ -6,6 +6,9 @@ import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 
+const JWT_STORAGE_KEY = "krishihaat_jwt";
+const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
+
 export function LogoutButton() {
   const router = useRouter();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -27,6 +30,8 @@ export function LogoutButton() {
         return;
       }
 
+      sessionStorage.removeItem(JWT_STORAGE_KEY);
+      window.dispatchEvent(new Event(JWT_CHANGE_EVENT));
       router.push("/login");
       router.refresh();
     } catch {

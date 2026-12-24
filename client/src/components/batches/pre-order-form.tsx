@@ -1,10 +1,26 @@
 "use client";
 
-import { useId, useState, type ChangeEvent, type FormEvent } from "react";
-import { Info, ShoppingBasket } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import {
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Info,
+  Loader2,
+  LogIn,
+  ShoppingBasket,
+} from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 type PreOrderFormProps = {
   _id: string;
@@ -22,6 +38,15 @@ type TouchedFields = {
   deliveryDistrict: boolean;
 };
 
+type OrderConfirmation = {
+  _id: string;
+  quantityKg: number;
+  totalAmount: number;
+  paymentStatus: string;
+};
+
+const JWT_STORAGE_KEY = "krishihaat_jwt";
+const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const fieldClassName = "h-10 bg-white";
 
 function formatNumber(value: number) {
@@ -32,6 +57,95 @@ function formatNumber(value: number) {
 
 function formatBdt(value: number) {
   return `৳${formatNumber(value)}`;
+}
+
+function subscribeToJwtChanges(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(JWT_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(JWT_CHANGE_EVENT, onChange);
+  };
+}
+
+function getJwtSnapshot() {
+  return sessionStorage.getItem(JWT_STORAGE_KEY);
+}
+
+function getServerJwtSnapshot() {
+  return null;
+}
+
+function readServerMessage(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object") {
+    return undefined;
+  }
+
+  const message = (payload as { message?: unknown }).message;
+  return typeof message === "string" ? message : undefined;
+}
+
+function parseOrderConfirmation(payload: unknown): OrderConfirmation | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const body = payload as {
+    success?: unknown;
+    data?: {
+      _id?: unknown;
+      quantityKg?: unknown;
+      totalAmount?: unknown;
+      paymentStatus?: unknown;
+    };
+  };
+  const data = body.data;
+
+  if (body.success !== true || !data) {
+    return null;
+  }
+
+  if (
+    typeof data._id !== "string" ||
+    !data._id ||
+    typeof data.quantityKg !== "number" ||
+    !Number.isFinite(data.quantityKg) ||
+    typeof data.totalAmount !== "number" ||
+    !Number.isFinite(data.totalAmount) ||
+    typeof data.paymentStatus !== "string" ||
+    !data.paymentStatus
+  ) {
+    return null;
+  }
+
+  return {
+    _id: data._id,
+    quantityKg: data.quantityKg,
+    totalAmount: data.totalAmount,
+    paymentStatus: data.paymentStatus,
+  };
+}
+
+function getErrorMessage(status: number, serverMessage: string | undefined, minOrderKg: number) {
+  switch (status) {
+    case 400:
+      if (serverMessage === "Quantity is below the batch minimum order") {
+        return `Minimum order is ${formatNumber(minOrderKg)} kg. Please adjust your quantity and try again.`;
+      }
+      return "Please check your quantity and delivery details, then try again.";
+    case 401:
+      return "Your session has expired or you are not signed in. Please sign in again.";
+    case 403:
+      return "Only buyer accounts can place pre-orders. Please sign in with a buyer account.";
+    case 404:
+      return "This harvest or account could not be found. Please refresh the page and try again.";
+    case 409:
+      return "This harvest is no longer available or does not have enough stock. Please refresh for updated availability.";
+    case 503:
+      return "The sign-in service is temporarily unavailable. Please try again shortly.";
+    default:
+      return "We couldn't place your pre-order right now. Please try again shortly.";
+  }
 }
 
 export function PreOrderForm({
@@ -53,6 +167,15 @@ export function PreOrderForm({
     deliveryAddress: false,
     deliveryDistrict: false,
   });
+  const jwt = useSyncExternalStore(
+    subscribeToJwtChanges,
+    getJwtSnapshot,
+    getServerJwtSnapshot
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
+  const submitLockRef = useRef(false);
 
   const hasQuantityInput = quantity.trim() !== "";
   const parsedQuantity = Number(quantity);
@@ -86,6 +209,17 @@ export function PreOrderForm({
   const subtotal = Math.round(validQuantity * pricePerKg * 100) / 100;
   const total = Math.round((subtotal + deliveryCharge) * 100) / 100;
 
+  const canSubmit =
+    isNumericQuantity &&
+    !quantityError &&
+    buyerPhone.trim().length > 0 &&
+    deliveryAddress.trim().length > 0 &&
+    deliveryDistrict.trim().length > 0;
+  const isSignedIn = Boolean(jwt);
+  const needsSignIn = !isSignedIn && !confirmation;
+  const fieldsDisabled = isSubmitting || Boolean(confirmation);
+  const loginHref = `/login?next=${encodeURIComponent(`/batches/${_id}`)}`;
+
   function handleChange(
     setter: (value: string) => void,
     field: keyof TouchedFields
@@ -102,14 +236,95 @@ export function PreOrderForm({
     setTouched((current) => ({ ...current, [field]: true }));
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitLockRef.current || isSubmitting || confirmation) {
+      return;
+    }
+
+    setTouched({
+      quantity: true,
+      buyerPhone: true,
+      deliveryAddress: true,
+      deliveryDistrict: true,
+    });
+    setSubmitError(null);
+
+    if (!canSubmit) {
+      return;
+    }
+
+    const token = sessionStorage.getItem(JWT_STORAGE_KEY);
+    if (!token) {
+      return;
+    }
+
+    submitLockRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      const baseUrl = (
+        process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+      ).replace(/\/+$/, "");
+
+      const response = await fetch(`${baseUrl}/api/orders`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          batchId: _id,
+          quantityKg: parsedQuantity,
+          buyerPhone: buyerPhone.trim(),
+          deliveryAddress: deliveryAddress.trim(),
+          deliveryDistrict: deliveryDistrict.trim(),
+        }),
+      });
+
+      if (response.status === 201) {
+        let responseBody: unknown = null;
+        try {
+          responseBody = await response.json();
+        } catch {
+          // Handled below as an invalid confirmation payload.
+        }
+
+        const order = parseOrderConfirmation(responseBody);
+        if (order) {
+          setConfirmation(order);
+          return;
+        }
+
+        setSubmitError(
+          "Your pre-order was submitted, but the confirmation could not be displayed. Please check your orders."
+        );
+        return;
+      }
+
+      let responseBody: unknown = null;
+      try {
+        responseBody = await response.json();
+      } catch {
+        // Fall back to status-based messaging.
+      }
+
+      setSubmitError(
+        getErrorMessage(response.status, readServerMessage(responseBody), minOrderKg)
+      );
+    } catch {
+      setSubmitError("We couldn't place your pre-order right now. Please try again shortly.");
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+    }
   }
 
   const quantityFieldId = `${idPrefix}-quantity`;
   const phoneFieldId = `${idPrefix}-phone`;
   const addressFieldId = `${idPrefix}-address`;
   const districtFieldId = `${idPrefix}-district`;
+  const submitNoteId = `${idPrefix}-submit-note`;
 
   return (
     <section
@@ -135,7 +350,92 @@ export function PreOrderForm({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="mt-6 grid gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-start">
+      {confirmation ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-6 rounded-xl border border-brand-green/25 bg-brand-green/5 p-4 sm:p-5"
+        >
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-brand-green" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-base font-semibold text-brand-ink">Pre-order placed</h3>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                Your harvest reservation has been created. Payment checkout will be connected in a
+                later phase.
+              </p>
+              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted-foreground">Order ID</dt>
+                  <dd className="mt-1 break-all font-mono font-medium text-brand-ink">
+                    {confirmation._id}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Quantity</dt>
+                  <dd className="mt-1 font-medium text-brand-ink">
+                    {formatNumber(confirmation.quantityKg)} kg
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Total amount</dt>
+                  <dd className="mt-1 font-semibold text-brand-green">
+                    {formatBdt(confirmation.totalAmount)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Payment status</dt>
+                  <dd className="mt-1 font-medium capitalize text-brand-ink">
+                    {confirmation.paymentStatus}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {needsSignIn ? (
+        <div className="mt-6 flex flex-col gap-3 rounded-xl border border-brand-gold/50 bg-brand-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <LogIn className="mt-0.5 size-5 shrink-0 text-brand-green" aria-hidden="true" />
+            <div>
+              <p className="font-semibold text-brand-ink">Sign in to place a pre-order</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                You need a buyer account to reserve this harvest.
+              </p>
+            </div>
+          </div>
+          <Link
+            href={loginHref}
+            className={cn(buttonVariants({ variant: "default", size: "default" }), "w-full sm:w-auto")}
+          >
+            Sign in
+          </Link>
+        </div>
+      ) : null}
+
+      {submitError ? (
+        <div
+          role="alert"
+          className="mt-6 flex flex-wrap items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>{submitError}</span>
+          {needsSignIn ? (
+            <Link href={loginHref} className="font-medium underline underline-offset-4">
+              Sign in
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        aria-busy={isSubmitting}
+        className="mt-6 grid gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-start"
+      >
         <div className="space-y-4">
           <div>
             <Label htmlFor={quantityFieldId} className="mb-2 text-foreground">
@@ -151,6 +451,7 @@ export function PreOrderForm({
               step="any"
               placeholder={`Minimum ${formatNumber(minOrderKg)} kg`}
               value={quantity}
+              disabled={fieldsDisabled}
               onChange={handleChange(setQuantity, "quantity")}
               onBlur={() => handleBlur("quantity")}
               aria-invalid={Boolean(quantityError)}
@@ -179,6 +480,7 @@ export function PreOrderForm({
               maxLength={20}
               placeholder="e.g. 01XXXXXXXXX"
               value={buyerPhone}
+              disabled={fieldsDisabled}
               onChange={handleChange(setBuyerPhone, "buyerPhone")}
               onBlur={() => handleBlur("buyerPhone")}
               aria-invalid={Boolean(phoneError)}
@@ -204,6 +506,7 @@ export function PreOrderForm({
               maxLength={250}
               placeholder="House, road, and area"
               value={deliveryAddress}
+              disabled={fieldsDisabled}
               onChange={handleChange(setDeliveryAddress, "deliveryAddress")}
               onBlur={() => handleBlur("deliveryAddress")}
               aria-invalid={Boolean(addressError)}
@@ -229,6 +532,7 @@ export function PreOrderForm({
               maxLength={100}
               placeholder="e.g. Dhaka"
               value={deliveryDistrict}
+              disabled={fieldsDisabled}
               onChange={handleChange(setDeliveryDistrict, "deliveryDistrict")}
               onBlur={() => handleBlur("deliveryDistrict")}
               aria-invalid={Boolean(districtError)}
@@ -270,19 +574,32 @@ export function PreOrderForm({
 
           <Button
             type="submit"
-            disabled
-            aria-describedby={`${idPrefix}-submit-note`}
+            disabled={isSubmitting || !canSubmit || needsSignIn || Boolean(confirmation)}
+            aria-describedby={submitNoteId}
             className="mt-6 h-11 w-full text-sm"
           >
-            Submit pre-order (coming soon)
+            {isSubmitting ? (
+              <>
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                Placing pre-order...
+              </>
+            ) : confirmation ? (
+              "Pre-order placed"
+            ) : needsSignIn ? (
+              "Sign in to place pre-order"
+            ) : (
+              "Place pre-order"
+            )}
           </Button>
 
           <p
-            id={`${idPrefix}-submit-note`}
+            id={submitNoteId}
             className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted-foreground"
           >
             <Info className="mt-0.5 size-3.5 shrink-0 text-brand-green" aria-hidden="true" />
-            Order submission and payment will be connected in the next phase. No order is placed yet.
+            {confirmation
+              ? "Your order total and payment status are shown in the confirmation above."
+              : "The total shown is a preview; the final amount is confirmed by the server when you place the order."}
           </p>
         </div>
       </form>
