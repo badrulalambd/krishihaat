@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import {
   createCheckoutSessionForOrder,
+  getBuyerPaymentHistory,
   getPaymentStatusForBuyerOrder,
 } from "./payment.service.js";
 
@@ -72,6 +73,20 @@ export async function getPaymentStatusByOrderController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: "Payment status retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function getBuyerPaymentHistoryController(req, res, next) {
+  try {
+    const result = await getBuyerPaymentHistory(req.user.id, req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Payment history retrieved successfully",
       data: result,
     });
   } catch (error) {

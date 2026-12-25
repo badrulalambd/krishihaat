@@ -606,3 +606,234 @@ export async function getPaymentStatusForBuyerOrder(buyerId, orderId) {
     expiredAt: payment.expiredAt ?? null,
   };
 }
+
+function parsePaymentHistoryPagination(query = {}) {
+  const rawPage = query.page;
+  const rawLimit = query.limit;
+
+  let page = 1;
+  if (rawPage !== undefined) {
+    const parsed = typeof rawPage === "string" ? Number(rawPage.trim()) : Number(rawPage);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw createServiceError("Page must be a positive integer", 400);
+    }
+    page = parsed;
+  }
+
+  let limit = 10;
+  if (rawLimit !== undefined) {
+    const parsed = typeof rawLimit === "string" ? Number(rawLimit.trim()) : Number(rawLimit);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+      throw createServiceError("Limit must be an integer between 1 and 100", 400);
+    }
+    limit = parsed;
+  }
+
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function buildTransactionReference(paymentId) {
+  const id = String(paymentId);
+  return `PAY-${id.slice(-8).toUpperCase()}`;
+}
+
+function roundMoney(value) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function isPaidOrder(order) {
+  return Boolean(order?.paidPayment) || order?.paymentStatus === "paid";
+}
+
+function derivePaymentHistoryStatus(order) {
+  if (isPaidOrder(order)) return "paid";
+  if (order?.status === "cancelled") return "cancelled";
+
+  const latestStatus = order?.latestPayment?.status;
+  if (latestStatus === "failed") return "failed";
+  if (latestStatus === "expired") return "expired";
+  if (latestStatus === "creating" || latestStatus === "checkout_created") return "pending";
+
+  return "unpaid";
+}
+
+function pickRelevantPayment(order) {
+  if (order?.paidPayment && typeof order.paidPayment === "object") {
+    return order.paidPayment;
+  }
+  if (order?.latestPayment && typeof order.latestPayment === "object") {
+    return order.latestPayment;
+  }
+  return null;
+}
+
+export async function getBuyerPaymentHistory(buyerId, query = {}) {
+  assertValidObjectId(buyerId, "Invalid buyer ID");
+
+  if (!query || typeof query !== "object" || Array.isArray(query)) {
+    throw createServiceError("Query must be an object", 400);
+  }
+
+  const buyerObjectId = toObjectId(buyerId);
+  const { page, limit, skip } = parsePaymentHistoryPagination(query);
+
+  const [result] = await Order.aggregate([
+    { $match: { buyerId: buyerObjectId } },
+    { $sort: { createdAt: -1 } },
+    {
+      $lookup: {
+        from: "payments",
+        let: { orderId: "$_id", buyerId: "$buyerId" },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$orderId", "$$orderId"] },
+                  { $eq: ["$buyerId", "$$buyerId"] },
+                ],
+              },
+            },
+          },
+          { $sort: { createdAt: -1 } },
+          { $project: { _id: 1, status: 1, createdAt: 1 } },
+        ],
+        as: "paymentAttempts",
+      },
+    },
+    {
+      $addFields: {
+        paidPayment: {
+          $first: {
+            $filter: {
+              input: "$paymentAttempts",
+              as: "p",
+              cond: { $eq: ["$$p.status", "paid"] },
+            },
+          },
+        },
+        latestPayment: { $first: "$paymentAttempts" },
+      },
+    },
+    {
+      $facet: {
+        total: [{ $count: "count" }],
+        summary: [
+          {
+            $group: {
+              _id: null,
+              successfulCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $or: [
+                        { $ne: ["$paidPayment", null] },
+                        { $eq: ["$paymentStatus", "paid"] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              totalPaid: {
+                $sum: {
+                  $cond: [
+                    {
+                      $or: [
+                        { $ne: ["$paidPayment", null] },
+                        { $eq: ["$paymentStatus", "paid"] },
+                      ],
+                    },
+                    "$totalAmount",
+                    0,
+                  ],
+                },
+              },
+              failedOrExpiredCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        {
+                          $not: {
+                            $or: [
+                              { $ne: ["$paidPayment", null] },
+                              { $eq: ["$paymentStatus", "paid"] },
+                            ],
+                          },
+                        },
+                        {
+                          $or: [
+                            { $eq: ["$status", "cancelled"] },
+                            { $in: ["$latestPayment.status", ["failed", "expired"]] },
+                          ],
+                        },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ],
+        rows: [
+          { $skip: skip },
+          { $limit: limit },
+          {
+            $project: {
+              _id: 1,
+              cropName: 1,
+              image: 1,
+              totalAmount: 1,
+              status: 1,
+              paymentStatus: 1,
+              createdAt: 1,
+              paidPayment: 1,
+              latestPayment: 1,
+            },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const totalCount = result?.total?.[0]?.count ?? 0;
+  const summaryRow = result?.summary?.[0];
+  const rows = Array.isArray(result?.rows) ? result.rows : [];
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+
+  return {
+    payments: rows.map((order) => {
+      const relevantPayment = pickRelevantPayment(order);
+      const derivedStatus = derivePaymentHistoryStatus(order);
+
+      return {
+        orderId: order._id.toString(),
+        transactionReference: relevantPayment?._id
+          ? buildTransactionReference(relevantPayment._id)
+          : null,
+        cropName: typeof order.cropName === "string" ? order.cropName : null,
+        cropImage: typeof order.image === "string" ? order.image : null,
+        amount: typeof order.totalAmount === "number" ? order.totalAmount : 0,
+        currency: "bdt",
+        method: null,
+        status: derivedStatus,
+        createdAt: order.createdAt,
+      };
+    }),
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+    summary: {
+      successfulCount: summaryRow?.successfulCount ?? 0,
+      totalPaid: roundMoney(summaryRow?.totalPaid ?? 0),
+      failedOrExpiredCount: summaryRow?.failedOrExpiredCount ?? 0,
+    },
+  };
+}

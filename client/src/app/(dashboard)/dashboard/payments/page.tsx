@@ -1,0 +1,59 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { CreditCard } from "lucide-react";
+import { auth } from "@/lib/auth";
+import { BuyerPaymentHistory } from "@/components/dashboard/buyer-payment-history";
+
+export const metadata = {
+  title: "Payment History | KrishiHaat",
+};
+
+export default async function BuyerPaymentsPage() {
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
+
+  if (!session) {
+    redirect("/login");
+  }
+
+  const role: string = session.user.role ?? "user";
+
+  if (role === "operator") {
+    redirect("/operator/dashboard");
+  }
+
+  if (role === "admin") {
+    redirect("/admin/dashboard");
+  }
+
+  if (role !== "user") {
+    redirect("/");
+  }
+
+  return (
+    <div className="w-full space-y-6">
+      <section className="relative overflow-hidden rounded-2xl border border-brand-green/10 bg-white px-6 py-7 shadow-sm sm:px-8">
+        <div className="pointer-events-none absolute -right-10 -top-16 size-56 rounded-full bg-brand-green/[0.045] blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-16 right-36 size-40 rounded-full bg-brand-gold/10 blur-2xl" />
+
+        <div className="relative">
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-brand-green/5 px-3 py-1.5 text-xs font-semibold text-brand-green">
+            <CreditCard className="size-3.5" aria-hidden="true" />
+            Payments
+          </div>
+
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+            Payment History
+          </h1>
+
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-500 sm:text-base">
+            Review your payment transactions, amounts, and verification status for harvest pre-orders.
+          </p>
+        </div>
+      </section>
+
+      <BuyerPaymentHistory />
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { getCurrentUserProfile } from "./user.service.js";
+﻿import { getCurrentUserProfile, updateCurrentUserProfile } from "./user.service.js";
 
 function normalizeControllerError(error) {
   if (error && Number.isInteger(error.statusCode) && error.message) {
@@ -18,6 +18,22 @@ export async function getCurrentUserProfileController(req, res, next) {
       success: true,
       message: "Profile retrieved successfully",
       data: profile,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function updateCurrentUserProfileController(req, res, next) {
+  try {
+    const profile = await updateCurrentUserProfile(req.user.id, req.body);
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully",
+      data: {
+        user: profile,
+      },
     });
   } catch (error) {
     return next(normalizeControllerError(error));
