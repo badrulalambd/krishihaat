@@ -297,6 +297,31 @@ function parseEnumFilter(value, allowedValues, fieldName) {
   return value;
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function parseSearch(value) {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== "string") {
+    throw createServiceError("Invalid search query", 400);
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (trimmed.length > 100) {
+    throw createServiceError("Search query is too long", 400);
+  }
+
+  return trimmed;
+}
+
 function buildOwnedOrderFilter(identityField, identityObjectId, query = {}) {
   const filter = { [identityField]: identityObjectId };
 
@@ -312,6 +337,33 @@ function buildOwnedOrderFilter(identityField, identityObjectId, query = {}) {
   );
   if (paymentStatus !== undefined) {
     filter.paymentStatus = paymentStatus;
+  }
+
+  const search = parseSearch(query.search);
+  if (search !== undefined) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    filter.$or = [{ batchTitle: pattern }, { cropName: pattern }, { farmName: pattern }];
+  }
+
+  return filter;
+}
+
+function buildOwnedOrderCountsFilter(identityField, identityObjectId, query = {}) {
+  const filter = { [identityField]: identityObjectId };
+
+  const paymentStatus = parseEnumFilter(
+    query.paymentStatus,
+    ALLOWED_PAYMENT_STATUSES,
+    "paymentStatus"
+  );
+  if (paymentStatus !== undefined) {
+    filter.paymentStatus = paymentStatus;
+  }
+
+  const search = parseSearch(query.search);
+  if (search !== undefined) {
+    const pattern = new RegExp(escapeRegex(search), "i");
+    filter.$or = [{ batchTitle: pattern }, { cropName: pattern }, { farmName: pattern }];
   }
 
   return filter;
@@ -338,14 +390,37 @@ async function listOwnedOrders(identityField, identityValue, query) {
   const identityObjectId = toObjectId(identityValue);
   const { page, limit, skip } = parsePagination(normalizedQuery);
   const filter = buildOwnedOrderFilter(identityField, identityObjectId, normalizedQuery);
+  const countsFilter = buildOwnedOrderCountsFilter(identityField, identityObjectId, normalizedQuery);
   const sort = resolveOrderSort(normalizedQuery.sort);
 
-  const [orders, totalCount] = await Promise.all([
+  const [orders, totalCount, statusGroups] = await Promise.all([
     Order.find(filter).sort(sort).skip(skip).limit(limit).lean(),
     Order.countDocuments(filter),
+    Order.aggregate([
+      { $match: countsFilter },
+      { $group: { _id: "$status", count: { $sum: 1 } } },
+    ]),
   ]);
 
   const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+
+  const counts = {
+    all: 0,
+    pending: 0,
+    confirmed: 0,
+    dispatched: 0,
+    delivered: 0,
+    cancelled: 0,
+    failed: 0,
+  };
+
+  for (const group of statusGroups) {
+    if (typeof group?._id === "string" && Object.hasOwn(counts, group._id)) {
+      const value = typeof group.count === "number" ? group.count : 0;
+      counts[group._id] = value;
+      counts.all += value;
+    }
+  }
 
   return {
     orders,
@@ -355,6 +430,7 @@ async function listOwnedOrders(identityField, identityValue, query) {
       pageSize: limit,
       totalPages,
     },
+    counts,
   };
 }
 
@@ -382,6 +458,40 @@ export async function getBuyerOrders(buyerId, query = {}) {
 
 export async function getBuyerOrderById(buyerId, orderId) {
   return getOwnedOrderById("buyerId", buyerId, orderId);
+}
+
+export async function getBuyerOrderSummary(buyerId) {
+  assertValidObjectId(buyerId, "Invalid buyer ID");
+
+  const buyerObjectId = toObjectId(buyerId);
+
+  const [summary] = await Order.aggregate([
+    { $match: { buyerId: buyerObjectId } },
+    {
+      $group: {
+        _id: null,
+        totalOrders: { $sum: 1 },
+        pendingOrders: {
+          $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+        },
+        completedOrders: {
+          $sum: { $cond: [{ $eq: ["$status", "delivered"] }, 1, 0] },
+        },
+        totalAmountPaid: {
+          $sum: {
+            $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$totalAmount", 0],
+          },
+        },
+      },
+    },
+  ]);
+
+  return {
+    totalOrders: summary?.totalOrders ?? 0,
+    pendingOrders: summary?.pendingOrders ?? 0,
+    completedOrders: summary?.completedOrders ?? 0,
+    totalAmountPaid: roundAmount(summary?.totalAmountPaid ?? 0),
+  };
 }
 
 export async function getOperatorOrders(operatorId, query = {}) {

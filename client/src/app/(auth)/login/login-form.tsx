@@ -75,7 +75,19 @@ function getFieldErrors(values: FormState) {
   return fieldErrors;
 }
 
-export function LoginForm({ returnTo = "/dashboard" }: LoginFormProps) {
+function getRoleDashboardHref(role: string | undefined) {
+  switch (role) {
+    case "admin":
+      return "/admin/dashboard";
+    case "operator":
+      return "/operator/dashboard";
+    case "user":
+    default:
+      return "/dashboard";
+  }
+}
+
+export function LoginForm({ returnTo }: LoginFormProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(initialFormState);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
@@ -104,7 +116,11 @@ export function LoginForm({ returnTo = "/dashboard" }: LoginFormProps) {
         }
 
         if (!cancelled) {
-          router.replace(returnTo);
+          const destination =
+            returnTo ??
+            getRoleDashboardHref(String(session.user.role ?? "user"));
+
+          router.replace(destination);
           router.refresh();
         }
       } catch {
@@ -160,13 +176,27 @@ export function LoginForm({ returnTo = "/dashboard" }: LoginFormProps) {
         return;
       }
 
+      const { data: currentSession } = await authClient.getSession();
+
+      if (!currentSession) {
+        setFormError(
+          "Unable to retrieve your account session. Please try again."
+        );
+        return;
+      }
+
       const jwtStored = await storeSessionJwt();
+
       if (!jwtStored) {
         setFormError(SESSION_TOKEN_ERROR);
         return;
       }
 
-      router.push(returnTo);
+      const destination =
+        returnTo ??
+        getRoleDashboardHref(String(currentSession.user.role ?? "user"));
+
+      router.push(destination);
       router.refresh();
     } catch {
       setFormError("Something went wrong while signing in. Please try again.");

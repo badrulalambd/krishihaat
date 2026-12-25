@@ -2,6 +2,7 @@ import {
   createOrder,
   getBuyerOrders,
   getBuyerOrderById,
+  getBuyerOrderSummary,
   getOperatorOrders,
   getOperatorOrderById,
   updateOperatorOrderStatus,
@@ -39,6 +40,20 @@ export async function getBuyerOrdersController(req, res, next) {
       success: true,
       message: "Orders retrieved successfully",
       data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function getBuyerOrderSummaryController(req, res, next) {
+  try {
+    const summary = await getBuyerOrderSummary(req.user.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Order summary retrieved successfully",
+      data: summary,
     });
   } catch (error) {
     return next(normalizeControllerError(error));

@@ -5,6 +5,7 @@ import {
   createOrderController,
   getBuyerOrdersController,
   getBuyerOrderByIdController,
+  getBuyerOrderSummaryController,
   getOperatorOrdersController,
   getOperatorOrderByIdController,
   dispatchOrderController,
@@ -16,6 +17,7 @@ const router = Router();
 router.post("/", authMiddleware, authorizeRoles("user"), createOrderController);
 
 router.get("/", authMiddleware, authorizeRoles("user"), getBuyerOrdersController);
+router.get("/summary", authMiddleware, authorizeRoles("user"), getBuyerOrderSummaryController);
 router.get("/operator", authMiddleware, requireVerifiedOperator, getOperatorOrdersController);
 router.get(
   "/operator/:id",

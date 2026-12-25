@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
-import { Eye, EyeOff, Leaf, Loader2 } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,16 +12,20 @@ import { Label } from "@/components/ui/label";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from "@/components/ui/card";
 
 const registrationSchema = z
   .object({
     name: z.string().trim().min(1, "Full name is required."),
-    email: z.string().trim().min(1, "Email is required.").email("Enter a valid email address."),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Email is required.")
+      .email("Enter a valid email address."),
     password: z.string().min(8, "Password must be at least 8 characters."),
     confirmPassword: z.string().min(1, "Please confirm your password."),
     role: z.enum(["user", "operator"], {
@@ -79,24 +83,31 @@ const initialFormState: FormState = {
 
 function getFieldErrors(values: FormState) {
   const result = registrationSchema.safeParse(values);
+
   if (result.success) {
     return {} as Partial<Record<FieldName, string>>;
   }
 
   const fieldErrors: Partial<Record<FieldName, string>> = {};
+
   for (const issue of result.error.issues) {
     const field = issue.path[0];
+
     if (typeof field === "string" && !(field in fieldErrors)) {
       fieldErrors[field as FieldName] = issue.message;
     }
   }
+
   return fieldErrors;
 }
 
 export default function RegisterPage() {
   const router = useRouter();
+
   const [form, setForm] = useState<FormState>(initialFormState);
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<FieldName, string>>
+  >({});
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -105,21 +116,28 @@ export default function RegisterPage() {
 
   const isOperator = form.role === "operator";
 
-  function updateField<K extends keyof FormState>(field: K, value: FormState[K]) {
+  function updateField<K extends keyof FormState>(
+    field: K,
+    value: FormState[K]
+  ) {
     setForm((prev) => ({ ...prev, [field]: value }));
+
     setFieldErrors((prev) => {
       if (!prev[field as FieldName]) {
         return prev;
       }
+
       const next = { ...prev };
       delete next[field as FieldName];
       return next;
     });
+
     setFormError(null);
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (isSubmitting) {
       return;
     }
@@ -128,6 +146,7 @@ export default function RegisterPage() {
     setSuccessMessage(null);
 
     const parsed = registrationSchema.safeParse(form);
+
     if (!parsed.success) {
       setFieldErrors(getFieldErrors(form));
       return;
@@ -144,11 +163,16 @@ export default function RegisterPage() {
         phone: parsed.data.phone,
         district: parsed.data.district,
         address: parsed.data.address,
-        ...(parsed.data.role === "operator" ? { farmName: parsed.data.farmName } : {}),
+        ...(parsed.data.role === "operator"
+          ? { farmName: parsed.data.farmName }
+          : {}),
       });
 
       if (error) {
-        setFormError(error.message || "Registration failed. Please check your details and try again.");
+        setFormError(
+          error.message ||
+            "Registration failed. Please check your details and try again."
+        );
         return;
       }
 
@@ -156,35 +180,39 @@ export default function RegisterPage() {
         setSuccessMessage(
           "Account created successfully. You can now continue to the home page."
         );
+
         setForm(initialFormState);
         router.push("/");
         router.refresh();
       }
     } catch {
-      setFormError("Something went wrong while creating your account. Please try again.");
+      setFormError(
+        "Something went wrong while creating your account. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <main className="min-h-screen bg-muted/30 px-4 py-10 sm:px-6 sm:py-14">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-        <div className="flex items-center gap-3">
-          <div className="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-xl">
-            <Leaf className="size-5" aria-hidden="true" />
-          </div>
-          <div>
-            <p className="text-lg font-semibold tracking-tight">KrishiHaat</p>
-            <p className="text-muted-foreground text-sm">Fresh from local farms</p>
-          </div>
-        </div>
+    <div className="min-h-full bg-muted/30 px-4 py-10 sm:px-6 sm:py-14">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+        <Link
+          href="/"
+          className="inline-flex w-fit items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Back to Home
+        </Link>
 
         <Card>
           <CardHeader className="gap-2">
-            <CardTitle className="text-2xl tracking-tight">Create your account</CardTitle>
+            <CardTitle className="text-2xl tracking-tight">
+              Create your account
+            </CardTitle>
             <CardDescription className="text-sm leading-6">
-              Register as a buyer to shop local produce, or as an operator to manage a farm listing.
+              Register as a buyer to shop local produce, or as an operator to
+              manage a farm listing.
             </CardDescription>
           </CardHeader>
 
@@ -220,7 +248,9 @@ export default function RegisterPage() {
                     value={form.name}
                     onChange={(e) => updateField("name", e.target.value)}
                     aria-invalid={Boolean(fieldErrors.name)}
-                    aria-describedby={fieldErrors.name ? "name-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.name ? "name-error" : undefined
+                    }
                     disabled={isSubmitting}
                     required
                   />
@@ -242,7 +272,9 @@ export default function RegisterPage() {
                     value={form.email}
                     onChange={(e) => updateField("email", e.target.value)}
                     aria-invalid={Boolean(fieldErrors.email)}
-                    aria-describedby={fieldErrors.email ? "email-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.email ? "email-error" : undefined
+                    }
                     disabled={isSubmitting}
                     required
                   />
@@ -264,7 +296,9 @@ export default function RegisterPage() {
                     value={form.phone}
                     onChange={(e) => updateField("phone", e.target.value)}
                     aria-invalid={Boolean(fieldErrors.phone)}
-                    aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.phone ? "phone-error" : undefined
+                    }
                     disabled={isSubmitting}
                     required
                   />
@@ -287,7 +321,9 @@ export default function RegisterPage() {
                       value={form.password}
                       onChange={(e) => updateField("password", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.password)}
-                      aria-describedby={fieldErrors.password ? "password-error" : undefined}
+                      aria-describedby={
+                        fieldErrors.password ? "password-error" : undefined
+                      }
                       disabled={isSubmitting}
                       required
                       className="pr-10"
@@ -296,7 +332,9 @@ export default function RegisterPage() {
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
                       aria-pressed={showPassword}
                       disabled={isSubmitting}
                     >
@@ -324,10 +362,14 @@ export default function RegisterPage() {
                       autoComplete="new-password"
                       placeholder="Re-enter your password"
                       value={form.confirmPassword}
-                      onChange={(e) => updateField("confirmPassword", e.target.value)}
+                      onChange={(e) =>
+                        updateField("confirmPassword", e.target.value)
+                      }
                       aria-invalid={Boolean(fieldErrors.confirmPassword)}
                       aria-describedby={
-                        fieldErrors.confirmPassword ? "confirmPassword-error" : undefined
+                        fieldErrors.confirmPassword
+                          ? "confirmPassword-error"
+                          : undefined
                       }
                       disabled={isSubmitting}
                       required
@@ -337,7 +379,11 @@ export default function RegisterPage() {
                       type="button"
                       onClick={() => setShowConfirmPassword((v) => !v)}
                       className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                      aria-label={
+                        showConfirmPassword
+                          ? "Hide confirm password"
+                          : "Show confirm password"
+                      }
                       aria-pressed={showConfirmPassword}
                       disabled={isSubmitting}
                     >
@@ -349,7 +395,10 @@ export default function RegisterPage() {
                     </button>
                   </div>
                   {fieldErrors.confirmPassword ? (
-                    <p id="confirmPassword-error" className="text-destructive text-sm">
+                    <p
+                      id="confirmPassword-error"
+                      className="text-destructive text-sm"
+                    >
                       {fieldErrors.confirmPassword}
                     </p>
                   ) : null}
@@ -361,9 +410,13 @@ export default function RegisterPage() {
                     id="role"
                     name="role"
                     value={form.role}
-                    onChange={(e) => updateField("role", e.target.value as FormState["role"])}
+                    onChange={(e) =>
+                      updateField("role", e.target.value as FormState["role"])
+                    }
                     aria-invalid={Boolean(fieldErrors.role)}
-                    aria-describedby={fieldErrors.role ? "role-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.role ? "role-error" : undefined
+                    }
                     disabled={isSubmitting}
                     className="border-input bg-transparent dark:bg-input/30 h-9 w-full min-w-0 rounded-lg border px-3 py-1 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
@@ -393,7 +446,9 @@ export default function RegisterPage() {
                     value={form.district}
                     onChange={(e) => updateField("district", e.target.value)}
                     aria-invalid={Boolean(fieldErrors.district)}
-                    aria-describedby={fieldErrors.district ? "district-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.district ? "district-error" : undefined
+                    }
                     disabled={isSubmitting}
                     required
                   />
@@ -415,7 +470,9 @@ export default function RegisterPage() {
                     value={form.address}
                     onChange={(e) => updateField("address", e.target.value)}
                     aria-invalid={Boolean(fieldErrors.address)}
-                    aria-describedby={fieldErrors.address ? "address-error" : undefined}
+                    aria-describedby={
+                      fieldErrors.address ? "address-error" : undefined
+                    }
                     disabled={isSubmitting}
                     required
                   />
@@ -438,12 +495,17 @@ export default function RegisterPage() {
                       value={form.farmName}
                       onChange={(e) => updateField("farmName", e.target.value)}
                       aria-invalid={Boolean(fieldErrors.farmName)}
-                      aria-describedby={fieldErrors.farmName ? "farmName-error" : undefined}
+                      aria-describedby={
+                        fieldErrors.farmName ? "farmName-error" : undefined
+                      }
                       disabled={isSubmitting}
                       required={isOperator}
                     />
                     {fieldErrors.farmName ? (
-                      <p id="farmName-error" className="text-destructive text-sm">
+                      <p
+                        id="farmName-error"
+                        className="text-destructive text-sm"
+                      >
                         {fieldErrors.farmName}
                       </p>
                     ) : null}
@@ -451,10 +513,17 @@ export default function RegisterPage() {
                 ) : null}
               </div>
 
-              <Button type="submit" className="w-full" disabled={isSubmitting}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={isSubmitting}
+              >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    <Loader2
+                      className="size-4 animate-spin"
+                      aria-hidden="true"
+                    />
                     Creating account...
                   </>
                 ) : (
@@ -467,13 +536,16 @@ export default function RegisterPage() {
           <CardFooter className="justify-center border-t pt-6">
             <p className="text-muted-foreground text-sm">
               Already have an account?{" "}
-              <Link href="/" className="text-foreground font-medium underline underline-offset-4">
-                Go to home
+              <Link
+                href="/login"
+                className="text-foreground font-medium underline underline-offset-4 hover:text-primary"
+              >
+                Sign in
               </Link>
             </p>
           </CardFooter>
         </Card>
       </div>
-    </main>
+    </div>
   );
 }
