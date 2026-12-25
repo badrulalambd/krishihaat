@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Leaf, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
+import { authClient } from "@/lib/auth-client";
+import { LogoutButton } from "@/app/dashboard/logout-button";
 
 const navItems = [
   { href: "/", label: "Home" },
@@ -12,8 +14,28 @@ const navItems = [
   { href: "/how-it-works", label: "How It Works" },
 ];
 
+function getDashboardHref(role: string | undefined) {
+  switch (role) {
+    case "operator":
+      return "/operator/dashboard";
+    case "admin":
+      return "/admin/dashboard";
+    case "user":
+      return "/dashboard";
+    default:
+      return null;
+  }
+}
+
 export function PublicHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const { data: session, isPending } = authClient.useSession();
+
+  const user = session?.user;
+  const role: string | undefined = user?.role ?? undefined;
+  const dashboardHref = getDashboardHref(role);
+
+  const closeMobileMenu = () => setIsMenuOpen(false);
 
   return (
     <header className="sticky top-0 z-50 border-b border-border/80 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90">
@@ -49,18 +71,42 @@ export function PublicHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Link
-            href="/login"
-            className="rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            Login
-          </Link>
-          <Link
-            href="/register"
-            className={cn(buttonVariants({ variant: "default", size: "default" }), "min-w-28")}
-          >
-            Get Started
-          </Link>
+          {!isPending ? (
+            user ? (
+              <>
+                {dashboardHref ? (
+                  <Link
+                    href={dashboardHref}
+                    className={cn(
+                      buttonVariants({ variant: "default", size: "default" }),
+                      "min-w-28"
+                    )}
+                  >
+                    Dashboard
+                  </Link>
+                ) : null}
+                <LogoutButton />
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  Login
+                </Link>
+                <Link
+                  href="/register"
+                  className={cn(
+                    buttonVariants({ variant: "default", size: "default" }),
+                    "min-w-28"
+                  )}
+                >
+                  Get Started
+                </Link>
+              </>
+            )
+          ) : null}
         </div>
 
         <button
@@ -71,41 +117,80 @@ export function PublicHeader() {
           aria-controls="public-mobile-nav"
           onClick={() => setIsMenuOpen((open) => !open)}
         >
-          {isMenuOpen ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
+          {isMenuOpen ? (
+            <X className="size-5" aria-hidden="true" />
+          ) : (
+            <Menu className="size-5" aria-hidden="true" />
+          )}
         </button>
       </div>
 
       <div
         id="public-mobile-nav"
-        className={cn("border-t border-border/80 bg-white md:hidden", isMenuOpen ? "block" : "hidden")}
+        className={cn(
+          "border-t border-border/80 bg-white md:hidden",
+          isMenuOpen ? "block" : "hidden"
+        )}
       >
-        <nav aria-label="Mobile primary" className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-4 sm:px-6">
+        <nav
+          aria-label="Mobile primary"
+          className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-4 sm:px-6"
+        >
           {navItems.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-              onClick={() => setIsMenuOpen(false)}
+              onClick={closeMobileMenu}
             >
               {item.label}
             </Link>
           ))}
-          <div className="mt-3 flex flex-col gap-2 border-t border-border/70 pt-4">
-            <Link
-              href="/login"
-              className={cn(buttonVariants({ variant: "outline", size: "default" }), "w-full justify-center")}
-              onClick={() => setIsMenuOpen(false)}
-            >
-              Login
-            </Link>
-            <Link
-              href="/register"
-              className={cn(buttonVariants({ variant: "default", size: "default" }), "w-full justify-center")}
-              onClick={() => setIsMenuOpen(false)}
-            >
-              Get Started
-            </Link>
-          </div>
+
+          {!isPending ? (
+            <div className="mt-3 flex flex-col gap-2 border-t border-border/70 pt-4">
+              {user ? (
+                <>
+                  {dashboardHref ? (
+                    <Link
+                      href={dashboardHref}
+                      className={cn(
+                        buttonVariants({ variant: "default", size: "default" }),
+                        "w-full justify-center"
+                      )}
+                      onClick={closeMobileMenu}
+                    >
+                      Dashboard
+                    </Link>
+                  ) : null}
+                  <LogoutButton />
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "default" }),
+                      "w-full justify-center"
+                    )}
+                    onClick={closeMobileMenu}
+                  >
+                    Login
+                  </Link>
+                  <Link
+                    href="/register"
+                    className={cn(
+                      buttonVariants({ variant: "default", size: "default" }),
+                      "w-full justify-center"
+                    )}
+                    onClick={closeMobileMenu}
+                  >
+                    Get Started
+                  </Link>
+                </>
+              )}
+            </div>
+          ) : null}
         </nav>
       </div>
     </header>
