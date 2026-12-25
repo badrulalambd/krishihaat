@@ -175,6 +175,10 @@ export function PreOrderForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
+  const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutNeedsSignIn, setCheckoutNeedsSignIn] = useState(false);
+  const checkoutLockRef = useRef(false);
   const submitLockRef = useRef(false);
 
   const hasQuantityInput = quantity.trim() !== "";
@@ -234,6 +238,144 @@ export function PreOrderForm({
 
   function handleBlur(field: keyof TouchedFields) {
     setTouched((current) => ({ ...current, [field]: true }));
+  }
+
+  async function handleCheckout() {
+    if (
+      !confirmation ||
+      checkoutLockRef.current ||
+      isCreatingCheckout
+    ) {
+      return;
+    }
+
+    setCheckoutError(null);
+    setCheckoutNeedsSignIn(false);
+
+    const token = sessionStorage.getItem(JWT_STORAGE_KEY);
+
+    if (!token) {
+      setCheckoutNeedsSignIn(true);
+      setCheckoutError("Your session has expired. Please sign in again to continue.");
+      return;
+    }
+
+    checkoutLockRef.current = true;
+    setIsCreatingCheckout(true);
+
+    try {
+      const baseUrl = (
+        process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+      ).replace(/\/+$/, "");
+
+      const response = await fetch(`${baseUrl}/api/payments/checkout`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          orderId: confirmation._id,
+        }),
+      });
+
+      let responseBody: unknown = null;
+
+      try {
+        responseBody = await response.json();
+      } catch {
+        // Handled by the response validation below.
+      }
+
+      if (!response.ok) {
+        switch (response.status) {
+          case 401:
+            setCheckoutNeedsSignIn(true);
+            setCheckoutError("Your session has expired. Please sign in again to continue.");
+            break;
+          case 403:
+            setCheckoutError("Only buyer accounts can make payments.");
+            break;
+          case 404:
+            setCheckoutError("The order or payment record could not be found.");
+            break;
+          case 409:
+            setCheckoutError(
+              readServerMessage(responseBody) ||
+              "This order cannot be paid right now. Please check its payment status."
+            );
+            break;
+          case 502:
+          case 503:
+            setCheckoutError(
+              "The payment service is temporarily unavailable or the session is being verified. Please try again shortly."
+            );
+            break;
+          default:
+            setCheckoutError("We couldn't start your payment. Please try again.");
+        }
+
+        return;
+      }
+
+      const body = responseBody as {
+        success?: unknown;
+        data?: {
+          checkoutUrl?: unknown;
+          sessionId?: unknown;
+          amount?: unknown;
+          currency?: unknown;
+        };
+      } | null;
+
+      const data = body?.data;
+
+      if (
+        body?.success !== true ||
+        !data ||
+        typeof data.checkoutUrl !== "string" ||
+        typeof data.sessionId !== "string" ||
+        !data.sessionId.trim() ||
+        typeof data.amount !== "number" ||
+        data.amount !== confirmation.totalAmount ||
+        typeof data.currency !== "string" ||
+        data.currency.toLowerCase() !== "bdt"
+      ) {
+        setCheckoutError(
+          "The payment session response could not be verified. Please try again."
+        );
+        return;
+      }
+
+      let checkoutUrl: URL;
+
+      try {
+        checkoutUrl = new URL(data.checkoutUrl);
+      } catch {
+        setCheckoutError("The payment provider returned an invalid Checkout URL.");
+        return;
+      }
+
+      if (
+        checkoutUrl.protocol !== "https:" ||
+        checkoutUrl.hostname !== "checkout.stripe.com" ||
+        (checkoutUrl.port !== "" && checkoutUrl.port !== "443") ||
+        checkoutUrl.username !== "" ||
+        checkoutUrl.password !== ""
+      ) {
+        setCheckoutError("The payment provider returned an untrusted Checkout URL.");
+        return;
+      }
+
+      window.location.assign(checkoutUrl.toString());
+    } catch {
+      setCheckoutError(
+        "We couldn't connect to the payment service. Please try again."
+      );
+    } finally {
+      checkoutLockRef.current = false;
+      setIsCreatingCheckout(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -361,8 +503,8 @@ export function PreOrderForm({
             <div className="min-w-0 flex-1">
               <h3 className="text-base font-semibold text-brand-ink">Pre-order placed</h3>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                Your harvest reservation has been created. Payment checkout will be connected in a
-                later phase.
+                Your harvest reservation has been created. Complete your payment
+                securely through Stripe Checkout.
               </p>
               <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                 <div>
@@ -390,6 +532,48 @@ export function PreOrderForm({
                   </dd>
                 </div>
               </dl>
+              {confirmation.paymentStatus === "unpaid" && (
+                <div className="mt-5 border-t border-border pt-4">
+                  {checkoutError && (
+                    <div
+                      role="alert"
+                      className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                    >
+                      <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                      <span>{checkoutError}</span>
+
+                      {checkoutNeedsSignIn && (
+                        <Link
+                          href={loginHref}
+                          className="font-semibold underline underline-offset-4"
+                        >
+                          Sign in
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    onClick={handleCheckout}
+                    disabled={isCreatingCheckout}
+                    className="h-11 w-full"
+                  >
+                    {isCreatingCheckout ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        Preparing secure checkout...
+                      </>
+                    ) : (
+                      "Pay Now"
+                    )}
+                  </Button>
+
+                  <p className="mt-2 text-center text-xs text-muted-foreground">
+                    Secure payment powered by Stripe.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>

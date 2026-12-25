@@ -126,8 +126,8 @@ function buildCheckoutSessionParams(order, payment, clientUrl) {
       },
     ],
     customer_email: order.buyerEmail,
-    success_url: `${clientUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${clientUrl}/payment/cancel?order_id=${order._id.toString()}`,
+    success_url: `${clientUrl}/payment/success?order_id=${order._id.toString()}&session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${clientUrl}/payment/cancel?order_id=${order._id}`,
     metadata: {
       orderId: order._id.toString(),
       buyerId: order.buyerId.toString(),
