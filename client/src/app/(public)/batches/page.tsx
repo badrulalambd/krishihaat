@@ -312,7 +312,7 @@ export default async function BatchesPage({
               className="size-1.5 rounded-full bg-brand-gold"
               aria-hidden="true"
             />
-            Open batches with available inventory
+            Open batches from verified operators
           </div>
         </div>
       </section>

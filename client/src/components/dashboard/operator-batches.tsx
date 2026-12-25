@@ -532,12 +532,13 @@ export function OperatorBatches() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-sm">
+              <table className="w-full min-w-[1040px] text-sm">
                 <thead>
                   <tr className="border-b border-stone-100 bg-stone-50/70 text-left text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                     <th className="px-5 py-3 font-semibold">Batch</th>
                     <th className="px-4 py-3 font-semibold">Harvest</th>
                     <th className="px-4 py-3 font-semibold">Sold / Total</th>
+                    <th className="px-4 py-3 font-semibold">Available / Reserved</th>
                     <th className="px-4 py-3 font-semibold">Price</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                     <th className="px-5 py-3 text-right font-semibold">Actions</th>
@@ -558,6 +559,7 @@ export function OperatorBatches() {
                           </td>
                           <td className="px-4 py-3.5"><div className="h-3.5 w-20 animate-pulse rounded bg-stone-100" /></td>
                           <td className="px-4 py-3.5"><div className="h-3.5 w-20 animate-pulse rounded bg-stone-100" /></td>
+                          <td className="px-4 py-3.5"><div className="h-3.5 w-24 animate-pulse rounded bg-stone-100" /></td>
                           <td className="px-4 py-3.5"><div className="h-3.5 w-16 animate-pulse rounded bg-stone-100" /></td>
                           <td className="px-4 py-3.5"><div className="h-5 w-16 animate-pulse rounded-full bg-stone-100" /></td>
                           <td className="px-5 py-3.5"><div className="ml-auto h-7 w-40 animate-pulse rounded-md bg-stone-100" /></td>
@@ -594,6 +596,14 @@ export function OperatorBatches() {
                             </td>
                             <td className="whitespace-nowrap px-4 py-3.5 text-[13px] font-medium text-stone-700">
                               {formatKg(batch.soldKg)} / {formatKg(batch.totalKg)} kg
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-3.5 text-[13px]">
+                              <span className="font-medium text-stone-700">
+                                {formatKg(batch.availableKg)} kg available
+                              </span>
+                              <span className="block text-[11px] text-stone-400">
+                                {formatKg(batch.reservedKg)} kg reserved
+                              </span>
                             </td>
                             <td className="whitespace-nowrap px-4 py-3.5 text-[13px] font-medium text-stone-700">
                               {formatBdt(batch.pricePerKg)}/kg

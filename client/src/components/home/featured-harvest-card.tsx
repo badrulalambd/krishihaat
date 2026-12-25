@@ -35,6 +35,7 @@ function formatPrice(value: number) {
 
 export function FeaturedHarvestCard({ batch }: { batch: FeaturedBatch }) {
   const available = Math.max(0, batch.availableKg - batch.reservedKg);
+  const isOutOfStock = available <= 0 || available < batch.minOrderKg;
 
   return (
     <Link
@@ -50,10 +51,15 @@ export function FeaturedHarvestCard({ batch }: { batch: FeaturedBatch }) {
           decoding="async"
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
         />
-        <div className="absolute left-3 top-3">
+        <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
           <span className="inline-flex rounded-full border border-white/30 bg-white/92 px-2.5 py-1 text-xs font-medium text-foreground shadow-sm backdrop-blur">
             {batch.category}
           </span>
+          {isOutOfStock ? (
+            <span className="inline-flex rounded-full border border-amber-300/70 bg-amber-50/95 px-2.5 py-1 text-xs font-semibold text-amber-900 shadow-sm backdrop-blur">
+              Out of stock
+            </span>
+          ) : null}
         </div>
       </div>
 

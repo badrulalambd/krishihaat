@@ -445,7 +445,6 @@ function parsePrice(value, fieldName) {
 function buildPublicBatchFilter(query = {}) {
   const filter = {
     status: "open",
-    $expr: { $gt: ["$availableKg", "$reservedKg"] },
   };
 
   if (query.cropId !== undefined && query.cropId !== "") {
@@ -608,7 +607,6 @@ export async function getBatchById(batchId) {
   const batch = await Batch.findOne({
     _id: toObjectId(batchId),
     status: "open",
-    $expr: { $gt: ["$availableKg", "$reservedKg"] },
   }).lean();
 
   if (!batch) {

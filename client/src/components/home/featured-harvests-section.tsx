@@ -17,7 +17,7 @@ async function getFeaturedBatches(): Promise<{ batches: FeaturedBatch[]; error: 
 
   try {
     const response = await fetch(`${baseUrl}/api/batches?limit=4&sort=newest`, {
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
 
     if (!response.ok) {
