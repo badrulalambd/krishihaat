@@ -245,6 +245,10 @@ function normalizeOrderQuery(query) {
     throw createServiceError("Identity fields cannot be supplied in query parameters", 400);
   }
 
+  if (query.batchId !== undefined && query.batchId !== "") {
+    assertValidObjectId(query.batchId, "Invalid batch ID");
+  }
+
   return query;
 }
 
@@ -325,6 +329,10 @@ function parseSearch(value) {
 function buildOwnedOrderFilter(identityField, identityObjectId, query = {}) {
   const filter = { [identityField]: identityObjectId };
 
+  if (query.batchId !== undefined && query.batchId !== "") {
+    filter.batchId = toObjectId(query.batchId);
+  }
+
   const status = parseEnumFilter(query.status, ALLOWED_ORDER_STATUSES, "status");
   if (status !== undefined) {
     filter.status = status;
@@ -350,6 +358,10 @@ function buildOwnedOrderFilter(identityField, identityObjectId, query = {}) {
 
 function buildOwnedOrderCountsFilter(identityField, identityObjectId, query = {}) {
   const filter = { [identityField]: identityObjectId };
+
+  if (query.batchId !== undefined && query.batchId !== "") {
+    filter.batchId = toObjectId(query.batchId);
+  }
 
   const paymentStatus = parseEnumFilter(
     query.paymentStatus,
@@ -500,6 +512,408 @@ export async function getOperatorOrders(operatorId, query = {}) {
 
 export async function getOperatorOrderById(operatorId, orderId) {
   return getOwnedOrderById("operatorId", operatorId, orderId);
+}
+
+function sanitizeBatchForOperator(batch) {
+  return {
+    batchId: batch._id.toString(),
+    title: batch.title ?? "",
+    cropName: batch.cropName ?? "",
+    category: batch.category ?? "",
+    image: batch.image ?? "",
+    harvestDate: batch.harvestDate ?? null,
+    district: batch.district ?? "",
+    totalKg: roundAmount(batch.totalKg ?? 0),
+    availableKg: roundAmount(batch.availableKg ?? 0),
+    reservedKg: roundAmount(batch.reservedKg ?? 0),
+    pricePerKg: roundAmount(batch.pricePerKg ?? 0),
+    status: batch.status ?? "open",
+  };
+}
+
+export async function getOperatorBatchOrders(operatorId, batchId, query = {}) {
+  assertValidObjectId(operatorId, "Invalid operator ID");
+  assertValidObjectId(batchId, "Invalid batch ID");
+
+  const operatorObjectId = toObjectId(operatorId);
+  const batchObjectId = toObjectId(batchId);
+
+  const batch = await Batch.findOne({
+    _id: batchObjectId,
+    operatorId: operatorObjectId,
+  }).lean();
+
+  if (!batch) {
+    throw createServiceError("Batch not found", 404);
+  }
+
+  const [listed, statsRows] = await Promise.all([
+    listOwnedOrders("operatorId", operatorId, { ...query, batchId }),
+    Order.aggregate([
+      { $match: { operatorId: operatorObjectId, batchId: batchObjectId } },
+      {
+        $group: {
+          _id: null,
+          totalOrders: { $sum: 1 },
+          failedOrders: {
+            $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] },
+          },
+          cancelledOrders: {
+            $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] },
+          },
+          kgSold: {
+            $sum: {
+              $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $ifNull: ["$quantityKg", 0] }, 0],
+            },
+          },
+          revenue: {
+            $sum: {
+              $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $ifNull: ["$totalAmount", 0] }, 0],
+            },
+          },
+        },
+      },
+    ]),
+  ]);
+
+  const stats = statsRows[0] ?? {};
+
+  return {
+    batch: sanitizeBatchForOperator(batch),
+    orders: listed.orders,
+    pagination: listed.pagination,
+    counts: listed.counts,
+    stats: {
+      totalOrders: stats.totalOrders ?? 0,
+      failedOrders: stats.failedOrders ?? 0,
+      cancelledOrders: stats.cancelledOrders ?? 0,
+      kgSold: roundAmount(stats.kgSold ?? 0),
+      revenue: roundAmount(stats.revenue ?? 0),
+      totalKg: roundAmount(batch.totalKg ?? 0),
+      availableKg: roundAmount(batch.availableKg ?? 0),
+      reservedKg: roundAmount(batch.reservedKg ?? 0),
+    },
+  };
+}
+
+export async function transitionOperatorBatchFulfillment(operatorId, batchId, nextStatus) {
+  assertValidObjectId(operatorId, "Invalid operator ID");
+  assertValidObjectId(batchId, "Invalid batch ID");
+
+  if (nextStatus !== "dispatched" && nextStatus !== "delivered") {
+    throw createServiceError("Invalid batch status transition", 400);
+  }
+
+  const operatorObjectId = toObjectId(operatorId);
+  const batchObjectId = toObjectId(batchId);
+  let session;
+
+  try {
+    session = await mongoose.startSession();
+
+    return await session.withTransaction(async () => {
+      const batch = await Batch.findOne({
+        _id: batchObjectId,
+        operatorId: operatorObjectId,
+      })
+        .session(session)
+        .lean();
+
+      if (!batch) {
+        throw createServiceError("Batch not found", 404);
+      }
+
+      const expectedBatchStatus = nextStatus === "dispatched" ? "open" : "dispatched";
+      if (batch.status !== expectedBatchStatus) {
+        throw createServiceError(
+          nextStatus === "dispatched"
+            ? "Only open batches can be marked as dispatched"
+            : "Only dispatched batches can be marked as delivered",
+          409
+        );
+      }
+
+      const revisionBump = await Batch.updateOne(
+        {
+          _id: batchObjectId,
+          operatorId: operatorObjectId,
+          status: expectedBatchStatus,
+          fulfillmentRevision: batch.fulfillmentRevision,
+        },
+        { $inc: { fulfillmentRevision: 1 } },
+        { session }
+      );
+
+      if (revisionBump.matchedCount !== 1) {
+        throw createServiceError("Batch changed while processing; please retry", 409);
+      }
+
+      const eligibleFilter =
+        nextStatus === "dispatched"
+          ? {
+              batchId: batchObjectId,
+              operatorId: operatorObjectId,
+              status: "confirmed",
+              paymentStatus: "paid",
+            }
+          : {
+              batchId: batchObjectId,
+              operatorId: operatorObjectId,
+              status: "dispatched",
+            };
+
+      const eligibleOrders = await Order.find(eligibleFilter, { _id: 1 }, { session }).lean();
+      if (eligibleOrders.length === 0) {
+        throw createServiceError(
+          nextStatus === "dispatched"
+            ? "No eligible paid and confirmed orders to dispatch for this batch"
+            : "No eligible dispatched orders to deliver for this batch",
+          409
+        );
+      }
+
+      const updatedOrders = await Order.updateMany(
+        { ...eligibleFilter, _id: { $in: eligibleOrders.map((order) => order._id) } },
+        { $set: { status: nextStatus } },
+        { session }
+      );
+
+      if (updatedOrders.modifiedCount !== eligibleOrders.length) {
+        throw createServiceError("Order status could not be updated due to a conflict", 409);
+      }
+
+      const activeOrders = await Order.find(
+        {
+          batchId: batchObjectId,
+          status: { $nin: ["failed", "cancelled"] },
+        },
+        { status: 1 },
+        { session }
+      ).lean();
+
+      if (nextStatus === "dispatched") {
+        const hasBlockingOrders = activeOrders.some(
+          (activeOrder) => activeOrder.status === "pending" || activeOrder.status === "confirmed"
+        );
+        if (hasBlockingOrders) {
+          throw createServiceError(
+            "This batch cannot be dispatched while pending or unconfirmed orders remain",
+            409
+          );
+        }
+      } else {
+        const hasUndeliveredOrders = activeOrders.some(
+          (activeOrder) => activeOrder.status !== "delivered"
+        );
+        if (hasUndeliveredOrders) {
+          throw createServiceError(
+            "This batch cannot be marked as delivered while some orders are not delivered",
+            409
+          );
+        }
+      }
+
+      const updatedBatch = await Batch.findOneAndUpdate(
+        {
+          _id: batchObjectId,
+          operatorId: operatorObjectId,
+          status: expectedBatchStatus,
+        },
+        { $set: { status: nextStatus } },
+        { new: true, runValidators: true, session }
+      ).lean();
+
+      if (!updatedBatch) {
+        throw createServiceError("Batch status could not be updated due to a conflict", 409);
+      }
+
+      return {
+        batch: sanitizeBatchForOperator(updatedBatch),
+        processedOrders: updatedOrders.modifiedCount,
+      };
+    });
+  } catch (error) {
+    if (error && Number.isInteger(error.statusCode)) {
+      throw error;
+    }
+
+    throw createServiceError("Batch fulfillment could not be updated", 500);
+  } finally {
+    if (session) {
+      try {
+        await session.endSession();
+      } catch {
+        // Preserve the primary operation result/error.
+      }
+    }
+  }
+}
+
+function getUtcMonthKey(date) {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+function getUtcMonthLabel(date) {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+function buildLast12UtcMonths() {
+  const now = new Date();
+  const endMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+  const startMonthStart = new Date(Date.UTC(endMonthStart.getUTCFullYear(), endMonthStart.getUTCMonth() - 11, 1, 0, 0, 0, 0));
+  const months = [];
+
+  for (let i = 0; i < 12; i += 1) {
+    const date = new Date(Date.UTC(startMonthStart.getUTCFullYear(), startMonthStart.getUTCMonth() + i, 1, 0, 0, 0, 0));
+    months.push({
+      key: getUtcMonthKey(date),
+      month: getUtcMonthLabel(date),
+      revenue: 0,
+    });
+  }
+
+  return { startMonthStart, months };
+}
+
+export async function getOperatorDashboardSummary(operatorId) {
+  assertValidObjectId(operatorId, "Invalid operator ID");
+
+  const operatorObjectId = toObjectId(operatorId);
+  const { startMonthStart, months } = buildLast12UtcMonths();
+
+  const [batchStatsRows, salesStatsRows, monthlyRevenueRows, revenueByCropRows, recentBatches] =
+    await Promise.all([
+      Batch.aggregate([
+        { $match: { operatorId: operatorObjectId } },
+        {
+          $group: {
+            _id: null,
+            totalBatches: { $sum: 1 },
+            openBatches: {
+              $sum: { $cond: [{ $eq: ["$status", "open"] }, 1, 0] },
+            },
+            totalHarvestQuantity: { $sum: { $ifNull: ["$totalKg", 0] } },
+            availableQuantity: { $sum: { $ifNull: ["$availableKg", 0] } },
+            reservedQuantity: { $sum: { $ifNull: ["$reservedKg", 0] } },
+          },
+        },
+      ]),
+      Order.aggregate([
+        { $match: { operatorId: operatorObjectId, paymentStatus: "paid" } },
+        {
+          $group: {
+            _id: null,
+            totalKgSold: { $sum: { $ifNull: ["$quantityKg", 0] } },
+            totalRevenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          },
+        },
+      ]),
+      Order.aggregate([
+        {
+          $match: {
+            operatorId: operatorObjectId,
+            paymentStatus: "paid",
+            createdAt: { $gte: startMonthStart },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              year: { $year: { date: "$createdAt", timezone: "UTC" } },
+              month: { $month: { date: "$createdAt", timezone: "UTC" } },
+            },
+            revenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          },
+        },
+        { $sort: { "_id.year": 1, "_id.month": 1 } },
+      ]),
+      Order.aggregate([
+        { $match: { operatorId: operatorObjectId, paymentStatus: "paid" } },
+        {
+          $group: {
+            _id: "$cropName",
+            revenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
+          },
+        },
+        { $sort: { revenue: -1, _id: 1 } },
+        {
+          $project: {
+            _id: 0,
+            cropName: { $ifNull: ["$_id", "Unknown"] },
+            revenue: 1,
+          },
+        },
+      ]),
+      Batch.find({ operatorId: operatorObjectId })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select({
+          _id: 1,
+          title: 1,
+          cropName: 1,
+          image: 1,
+          totalKg: 1,
+          availableKg: 1,
+          reservedKg: 1,
+          pricePerKg: 1,
+          harvestDate: 1,
+          status: 1,
+          createdAt: 1,
+        })
+        .lean(),
+    ]);
+
+  const batchStats = batchStatsRows[0] ?? {};
+  const salesStats = salesStatsRows[0] ?? {};
+
+  const monthlyRevenueMap = new Map();
+  for (const row of monthlyRevenueRows) {
+    const year = row?._id?.year;
+    const month = row?._id?.month;
+    if (typeof year === "number" && typeof month === "number") {
+      const key = `${year}-${String(month).padStart(2, "0")}`;
+      monthlyRevenueMap.set(key, roundAmount(typeof row.revenue === "number" ? row.revenue : 0));
+    }
+  }
+
+  const monthlyRevenue = months.map((entry) => ({
+    month: entry.month,
+    revenue: monthlyRevenueMap.get(entry.key) ?? 0,
+  }));
+
+  return {
+    totalBatches: batchStats.totalBatches ?? 0,
+    openBatches: batchStats.openBatches ?? 0,
+    totalKgSold: roundAmount(typeof salesStats.totalKgSold === "number" ? salesStats.totalKgSold : 0),
+    totalRevenue: roundAmount(typeof salesStats.totalRevenue === "number" ? salesStats.totalRevenue : 0),
+    totalHarvestQuantity: roundAmount(typeof batchStats.totalHarvestQuantity === "number" ? batchStats.totalHarvestQuantity : 0),
+    availableQuantity: roundAmount(typeof batchStats.availableQuantity === "number" ? batchStats.availableQuantity : 0),
+    reservedQuantity: roundAmount(typeof batchStats.reservedQuantity === "number" ? batchStats.reservedQuantity : 0),
+    monthlyRevenue,
+    revenueByCrop: revenueByCropRows.map((row) => ({
+      cropName: typeof row.cropName === "string" ? row.cropName : "Unknown",
+      revenue: roundAmount(typeof row.revenue === "number" ? row.revenue : 0),
+    })),
+    recentBatches: recentBatches.map((batch) => ({
+      batchId: batch._id.toString(),
+      title: batch.title ?? "",
+      cropName: batch.cropName ?? "",
+      image: batch.image ?? "",
+      totalQuantity: typeof batch.totalKg === "number" ? batch.totalKg : 0,
+      availableQuantity: typeof batch.availableKg === "number" ? batch.availableKg : 0,
+      reservedQuantity: typeof batch.reservedKg === "number" ? batch.reservedKg : 0,
+      pricePerKg: typeof batch.pricePerKg === "number" ? batch.pricePerKg : 0,
+      harvestDate: batch.harvestDate ?? null,
+      status: batch.status ?? "open",
+      createdAt: batch.createdAt ?? null,
+    })),
+  };
 }
 
 export async function updateOperatorOrderStatus(operatorId, orderId, nextStatus) {

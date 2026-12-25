@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import {
+  cancelOperatorBatch,
   createBatch,
+  deleteOperatorBatch,
   getBatchById,
   getBatches,
   getOperatorBatchById,
@@ -102,6 +104,34 @@ export async function updateBatchController(req, res, next) {
       success: true,
       message: "Batch updated successfully",
       data: batch,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function cancelBatchController(req, res, next) {
+  try {
+    const batch = await cancelOperatorBatch(req.user.id, req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Batch cancelled successfully",
+      data: batch,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function deleteBatchController(req, res, next) {
+  try {
+    const result = await deleteOperatorBatch(req.user.id, req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Batch deleted successfully",
+      data: result,
     });
   } catch (error) {
     return next(normalizeControllerError(error));

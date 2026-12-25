@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -20,6 +21,13 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  API_URL,
+  JWT_CHANGE_EVENT,
+  JWT_STORAGE_KEY,
+  fetchWithAuth,
+  refreshJwtToken,
+} from "@/lib/api-auth";
 import { cn } from "@/lib/utils";
 
 type PreOrderFormProps = {
@@ -45,8 +53,6 @@ type OrderConfirmation = {
   paymentStatus: string;
 };
 
-const JWT_STORAGE_KEY = "krishihaat_jwt";
-const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const fieldClassName = "h-10 bg-white";
 
 function formatNumber(value: number) {
@@ -172,6 +178,11 @@ export function PreOrderForm({
     getJwtSnapshot,
     getServerJwtSnapshot
   );
+  useEffect(() => {
+    if (!sessionStorage.getItem(JWT_STORAGE_KEY)?.trim()) {
+      void refreshJwtToken();
+    }
+  }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<OrderConfirmation | null>(null);
@@ -252,32 +263,25 @@ export function PreOrderForm({
     setCheckoutError(null);
     setCheckoutNeedsSignIn(false);
 
-    const token = sessionStorage.getItem(JWT_STORAGE_KEY);
-
-    if (!token) {
-      setCheckoutNeedsSignIn(true);
-      setCheckoutError("Your session has expired. Please sign in again to continue.");
-      return;
-    }
-
     checkoutLockRef.current = true;
     setIsCreatingCheckout(true);
 
     try {
-      const baseUrl = (
-        process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
-      ).replace(/\/+$/, "");
+      const { response, unauthorized } = await fetchWithAuth(
+        `${API_URL.replace(/\/+$/, "")}/api/payments/checkout`,
+        {
+          method: "POST",
+          body: {
+            orderId: confirmation._id,
+          },
+        }
+      );
 
-      const response = await fetch(`${baseUrl}/api/payments/checkout`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          orderId: confirmation._id,
-        }),
-      });
+      if (unauthorized || !response) {
+        setCheckoutNeedsSignIn(true);
+        setCheckoutError("Your session has expired. Please sign in again to continue.");
+        return;
+      }
 
       let responseBody: unknown = null;
 
@@ -396,33 +400,28 @@ export function PreOrderForm({
       return;
     }
 
-    const token = sessionStorage.getItem(JWT_STORAGE_KEY);
-    if (!token) {
-      return;
-    }
-
     submitLockRef.current = true;
     setIsSubmitting(true);
 
     try {
-      const baseUrl = (
-        process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
-      ).replace(/\/+$/, "");
+      const { response, unauthorized } = await fetchWithAuth(
+        `${API_URL.replace(/\/+$/, "")}/api/orders`,
+        {
+          method: "POST",
+          body: {
+            batchId: _id,
+            quantityKg: parsedQuantity,
+            buyerPhone: buyerPhone.trim(),
+            deliveryAddress: deliveryAddress.trim(),
+            deliveryDistrict: deliveryDistrict.trim(),
+          },
+        }
+      );
 
-      const response = await fetch(`${baseUrl}/api/orders`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          batchId: _id,
-          quantityKg: parsedQuantity,
-          buyerPhone: buyerPhone.trim(),
-          deliveryAddress: deliveryAddress.trim(),
-          deliveryDistrict: deliveryDistrict.trim(),
-        }),
-      });
+      if (unauthorized || !response) {
+        setSubmitError(getErrorMessage(401, undefined, minOrderKg));
+        return;
+      }
 
       if (response.status === 201) {
         let responseBody: unknown = null;

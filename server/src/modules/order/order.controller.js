@@ -3,8 +3,11 @@ import {
   getBuyerOrders,
   getBuyerOrderById,
   getBuyerOrderSummary,
+  getOperatorBatchOrders,
+  getOperatorDashboardSummary,
   getOperatorOrders,
   getOperatorOrderById,
+  transitionOperatorBatchFulfillment,
   updateOperatorOrderStatus,
 } from "./order.service.js";
 
@@ -74,6 +77,20 @@ export async function getBuyerOrderByIdController(req, res, next) {
   }
 }
 
+export async function getOperatorDashboardSummaryController(req, res, next) {
+  try {
+    const summary = await getOperatorDashboardSummary(req.user.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Operator dashboard summary retrieved successfully",
+      data: summary,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
 export async function getOperatorOrdersController(req, res, next) {
   try {
     const result = await getOperatorOrders(req.user.id, req.query);
@@ -124,6 +141,56 @@ export async function deliverOrderController(req, res, next) {
       success: true,
       message: "Order delivered successfully",
       data: order,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function getOperatorBatchOrdersController(req, res, next) {
+  try {
+    const result = await getOperatorBatchOrders(req.user.id, req.params.batchId, req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Batch orders retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function dispatchOperatorBatchController(req, res, next) {
+  try {
+    const result = await transitionOperatorBatchFulfillment(
+      req.user.id,
+      req.params.batchId,
+      "dispatched"
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Batch dispatched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function deliverOperatorBatchController(req, res, next) {
+  try {
+    const result = await transitionOperatorBatchFulfillment(
+      req.user.id,
+      req.params.batchId,
+      "delivered"
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Batch delivered successfully",
+      data: result,
     });
   } catch (error) {
     return next(normalizeControllerError(error));

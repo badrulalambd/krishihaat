@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Batch from "./batch.model.js";
 import Crop from "../crop/crop.model.js";
+import Order from "../order/order.model.js";
 
 const ALLOWED_CATEGORIES = new Set([
   "Fruit",
@@ -33,6 +34,11 @@ const EDITABLE_BATCH_FIELDS = new Set([
   "deliveryCharge",
 ]);
 
+const CREATABLE_BATCH_FIELDS = new Set([
+  "cropId",
+  ...EDITABLE_BATCH_FIELDS,
+]);
+
 function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -45,15 +51,68 @@ function assertValidObjectId(value, message, statusCode = 400) {
   }
 }
 
-function parseFutureHarvestDate(value) {
-  const harvestDate = value instanceof Date ? value : new Date(value);
+function parseHarvestDate(value) {
+  let year;
+  let month;
+  let day;
 
-  if (Number.isNaN(harvestDate.getTime())) {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+
+    if (dateOnlyMatch) {
+      year = Number(dateOnlyMatch[1]);
+      month = Number(dateOnlyMatch[2]);
+      day = Number(dateOnlyMatch[3]);
+    } else {
+      const parsed = new Date(trimmed);
+      if (Number.isNaN(parsed.getTime())) {
+        throw createServiceError("Harvest date must be a valid date", 400);
+      }
+      year = parsed.getUTCFullYear();
+      month = parsed.getUTCMonth() + 1;
+      day = parsed.getUTCDate();
+    }
+  } else if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      throw createServiceError("Harvest date must be a valid date", 400);
+    }
+    year = value.getUTCFullYear();
+    month = value.getUTCMonth() + 1;
+    day = value.getUTCDate();
+  } else {
     throw createServiceError("Harvest date must be a valid date", 400);
   }
 
-  if (harvestDate.getTime() <= Date.now()) {
-    throw createServiceError("Harvest date must be a future date", 400);
+  const harvestDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+
+  if (
+    harvestDate.getUTCFullYear() !== year ||
+    harvestDate.getUTCMonth() !== month - 1 ||
+    harvestDate.getUTCDate() !== day
+  ) {
+    throw createServiceError("Harvest date must be a valid date", 400);
+  }
+
+  const todayParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const partValue = (type) => todayParts.find((part) => part.type === type)?.value;
+  const todayBusiness = Date.UTC(
+    Number(partValue("year")),
+    Number(partValue("month")) - 1,
+    Number(partValue("day")),
+    0,
+    0,
+    0,
+    0
+  );
+
+  if (harvestDate.getTime() < todayBusiness) {
+    throw createServiceError("Harvest date cannot be in the past", 400);
   }
 
   return harvestDate;
@@ -116,18 +175,137 @@ async function getOperatorForListing(operatorId) {
   const usersCollection = mongoose.connection.db.collection("users");
   const operator = await usersCollection.findOne(
     { _id: operatorObjectId },
-    { projection: { _id: 1, role: 1 } }
+    { projection: { _id: 1, role: 1, isVerified: 1 } }
   );
 
   if (!operator) {
     throw createServiceError("Authenticated operator was not found", 401);
   }
 
-  if (operator.role !== "operator") {
-    throw createServiceError("Only operators can view operator batches", 403);
+  if (operator.role !== "operator" || operator.isVerified !== true) {
+    throw createServiceError("Only verified operators can manage batches", 403);
   }
 
   return operatorObjectId;
+}
+
+function roundNumber(value) {
+  return Math.round((typeof value === "number" && Number.isFinite(value) ? value : 0) * 100) / 100;
+}
+
+function toSafeOperatorBatch(batch, stats = {}) {
+  return {
+    _id: batch._id,
+    cropId: batch.cropId,
+    cropName: batch.cropName ?? "",
+    category: batch.category ?? "",
+    title: batch.title ?? "",
+    description: batch.description ?? "",
+    image: batch.image ?? "",
+    district: batch.district ?? "",
+    harvestDate: batch.harvestDate ?? null,
+    totalKg: roundNumber(batch.totalKg),
+    availableKg: roundNumber(batch.availableKg),
+    reservedKg: roundNumber(batch.reservedKg),
+    pricePerKg: roundNumber(batch.pricePerKg),
+    minOrderKg: roundNumber(batch.minOrderKg),
+    deliveryCharge: roundNumber(batch.deliveryCharge),
+    status: batch.status ?? "open",
+    fulfillmentRevision: typeof batch.fulfillmentRevision === "number" ? batch.fulfillmentRevision : 0,
+    createdAt: batch.createdAt ?? null,
+    updatedAt: batch.updatedAt ?? null,
+    orderCount: stats.orderCount ?? 0,
+    hasOrders: (stats.orderCount ?? 0) > 0,
+    soldKg: roundNumber(stats.soldKg),
+    revenue: roundNumber(stats.revenue),
+    eligibleDispatchOrders: stats.eligibleDispatchOrders ?? 0,
+    eligibleDeliverOrders: stats.eligibleDeliverOrders ?? 0,
+  };
+}
+
+function buildBatchOrderStatsAggregation(match) {
+  return Order.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: "$batchId",
+        orderCount: { $sum: 1 },
+        soldKg: {
+          $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $ifNull: ["$quantityKg", 0] }, 0] },
+        },
+        revenue: {
+          $sum: { $cond: [{ $eq: ["$paymentStatus", "paid"] }, { $ifNull: ["$totalAmount", 0] }, 0] },
+        },
+        eligibleDispatchOrders: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $eq: ["$status", "confirmed"] },
+                  { $eq: ["$paymentStatus", "paid"] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        eligibleDeliverOrders: {
+          $sum: { $cond: [{ $eq: ["$status", "dispatched"] }, 1, 0] },
+        },
+      },
+    },
+  ]);
+}
+
+async function getBatchStatsMap(operatorObjectId, batchObjectIds) {
+  if (batchObjectIds.length === 0) return new Map();
+
+  const rows = await buildBatchOrderStatsAggregation({
+    operatorId: operatorObjectId,
+    batchId: { $in: batchObjectIds },
+  });
+
+  return new Map(rows.map((row) => [row._id.toString(), row]));
+}
+
+async function getOperatorBatchCounts(operatorObjectId) {
+  const rows = await Batch.aggregate([
+    { $match: { operatorId: operatorObjectId } },
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]);
+
+  const counts = {
+    all: 0,
+    open: 0,
+    dispatched: 0,
+    delivered: 0,
+    cancelled: 0,
+  };
+
+  for (const row of rows) {
+    if (typeof row?._id === "string" && Object.hasOwn(counts, row._id)) {
+      const value = typeof row.count === "number" ? row.count : 0;
+      counts[row._id] = value;
+      counts.all += value;
+    }
+  }
+
+  return counts;
+}
+
+async function assertNoOrdersForBatch(batchObjectId, session, action) {
+  const existingOrders = await Order.countDocuments(
+    { batchId: batchObjectId },
+    { session }
+  );
+
+  if (existingOrders > 0) {
+    throw createServiceError(
+      `This batch cannot be ${action} because orders have already been placed for it`,
+      409
+    );
+  }
 }
 
 async function getActiveCrop(cropId) {
@@ -229,19 +407,7 @@ function assertValidImageUrl(value) {
   return image;
 }
 
-function assertFutureHarvestDate(value) {
-  const harvestDate = value instanceof Date ? value : new Date(value);
-
-  if (Number.isNaN(harvestDate.getTime())) {
-    throw createServiceError("Harvest date must be a valid date", 400);
-  }
-
-  if (harvestDate.getTime() <= Date.now()) {
-    throw createServiceError("Harvest date must be a future date", 400);
-  }
-
-  return harvestDate;
-}
+const assertFutureHarvestDate = parseHarvestDate;
 
 function parsePagination(query = {}) {
   const hasPage = query.page !== undefined && query.page !== "";
@@ -355,25 +521,54 @@ function resolveSort(sort) {
 }
 
 export async function createBatch(operatorId, data = {}) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw createServiceError("Batch data must be an object", 400);
+  }
+
+  const unsupportedFields = Object.keys(data).filter((field) => !CREATABLE_BATCH_FIELDS.has(field));
+  if (unsupportedFields.length > 0) {
+    throw createServiceError("Unsupported or protected field(s) cannot be set", 400);
+  }
+
   const operator = await getVerifiedOperator(operatorId);
   const crop = await getActiveCrop(data.cropId);
-  const harvestDate = parseFutureHarvestDate(data.harvestDate);
+  const harvestDate = parseHarvestDate(data.harvestDate);
+  const title = assertNonEmptyString(data.title, "Title");
+
+  if (title.length > 150) {
+    throw createServiceError("Title cannot exceed 150 characters", 400);
+  }
+
+  const description = assertOptionalTrimmedString(data.description, "Description");
+  const image = assertValidImageUrl(data.image);
+  const district = assertNonEmptyString(data.district, "District");
+  const totalKg = assertFinitePositiveNumber(data.totalKg, "Total quantity");
+  const minOrderKg = assertFinitePositiveNumber(data.minOrderKg, "Minimum order quantity");
+
+  if (minOrderKg > totalKg) {
+    throw createServiceError("Minimum order quantity cannot exceed total quantity", 400);
+  }
+
+  const pricePerKg = assertFinitePositiveNumber(data.pricePerKg, "Price per kg");
+  const deliveryCharge = data.deliveryCharge === undefined
+    ? 0
+    : assertFiniteNonNegativeNumber(data.deliveryCharge, "Delivery charge");
 
   const batch = await Batch.create({
     cropId: crop._id,
     cropName: crop.name,
     category: crop.category,
-    title: data.title,
-    description: data.description,
-    image: data.image,
-    district: data.district,
+    title,
+    description,
+    image,
+    district,
     harvestDate,
-    totalKg: data.totalKg,
-    availableKg: data.totalKg,
+    totalKg,
+    availableKg: totalKg,
     reservedKg: 0,
-    pricePerKg: data.pricePerKg,
-    minOrderKg: data.minOrderKg,
-    deliveryCharge: data.deliveryCharge,
+    pricePerKg,
+    minOrderKg,
+    deliveryCharge,
     status: "open",
     operatorId: operator.operatorId,
     operatorName: operator.operatorName,
@@ -475,15 +670,18 @@ export async function getOperatorBatches(operatorId, query = {}) {
   const filter = buildOperatorBatchFilter(operatorObjectId, query);
   const sort = resolveSort(query.sort);
 
-  const [batches, totalCount] = await Promise.all([
+  const [batches, totalCount, counts] = await Promise.all([
     Batch.find(filter).sort(sort).skip(skip).limit(limit).lean(),
     Batch.countDocuments(filter),
+    getOperatorBatchCounts(operatorObjectId),
   ]);
 
+  const statsMap = await getBatchStatsMap(operatorObjectId, batches.map((batch) => batch._id));
   const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
 
   return {
-    batches,
+    batches: batches.map((batch) => toSafeOperatorBatch(batch, statsMap.get(batch._id.toString()))),
+    counts,
     pagination: {
       totalCount,
       currentPage: page,
@@ -506,7 +704,31 @@ export async function getOperatorBatchById(operatorId, batchId) {
     throw createServiceError("Batch not found", 404);
   }
 
-  return batch;
+  const statsMap = await getBatchStatsMap(operatorObjectId, [batch._id]);
+  return toSafeOperatorBatch(batch, statsMap.get(batch._id.toString()));
+}
+
+async function runBatchTransaction(work, fallbackMessage = "Batch action could not be completed") {
+  let session;
+
+  try {
+    session = await mongoose.startSession();
+    return await session.withTransaction(() => work(session));
+  } catch (error) {
+    if (error && Number.isInteger(error.statusCode)) {
+      throw error;
+    }
+
+    throw createServiceError(fallbackMessage, 500);
+  } finally {
+    if (session) {
+      try {
+        await session.endSession();
+      } catch {
+        // Preserve the primary operation result/error.
+      }
+    }
+  }
 }
 
 export async function updateBatch(operatorId, batchId, data = {}) {
@@ -528,104 +750,198 @@ export async function updateBatch(operatorId, batchId, data = {}) {
   }
 
   const batchObjectId = toObjectId(batchId);
-  const batch = await Batch.findOne({ _id: batchObjectId, operatorId: operatorObjectId }).lean();
 
-  if (!batch) {
-    throw createServiceError("Batch not found", 404);
-  }
+  return runBatchTransaction(async (session) => {
+    const batch = await Batch.findOne({
+      _id: batchObjectId,
+      operatorId: operatorObjectId,
+    })
+      .session(session)
+      .lean();
 
-  if (batch.status !== "open") {
-    throw createServiceError("Only open batches can be updated", 409);
-  }
-
-  const update = {};
-
-  if (Object.hasOwn(data, "title")) {
-    const title = assertNonEmptyString(data.title, "Title");
-    if (title.length > 150) {
-      throw createServiceError("Title cannot exceed 150 characters", 400);
+    if (!batch) {
+      throw createServiceError("Batch not found", 404);
     }
-    update.title = title;
-  }
 
-  if (Object.hasOwn(data, "description")) {
-    update.description = assertOptionalTrimmedString(data.description, "Description");
-  }
+    if (batch.status !== "open") {
+      throw createServiceError("Only open batches can be updated", 409);
+    }
 
-  if (Object.hasOwn(data, "image")) {
-    update.image = assertValidImageUrl(data.image);
-  }
+    await assertNoOrdersForBatch(batchObjectId, session, "edited");
 
-  if (Object.hasOwn(data, "district")) {
-    update.district = assertNonEmptyString(data.district, "District");
-  }
+    const update = {};
 
-  if (Object.hasOwn(data, "harvestDate")) {
-    update.harvestDate = assertFutureHarvestDate(data.harvestDate);
-  }
+    if (Object.hasOwn(data, "title")) {
+      const title = assertNonEmptyString(data.title, "Title");
+      if (title.length > 150) {
+        throw createServiceError("Title cannot exceed 150 characters", 400);
+      }
+      update.title = title;
+    }
 
-  const finalTotalKg = Object.hasOwn(data, "totalKg")
-    ? assertFinitePositiveNumber(data.totalKg, "Total quantity")
-    : batch.totalKg;
+    if (Object.hasOwn(data, "description")) {
+      update.description = assertOptionalTrimmedString(data.description, "Description");
+    }
 
-  if (Object.hasOwn(data, "totalKg")) {
-    const soldKg = batch.totalKg - batch.availableKg;
-    const committedKg = soldKg + batch.reservedKg;
+    if (Object.hasOwn(data, "image")) {
+      update.image = assertValidImageUrl(data.image);
+    }
 
-    if (finalTotalKg < committedKg) {
+    if (Object.hasOwn(data, "district")) {
+      update.district = assertNonEmptyString(data.district, "District");
+    }
+
+    if (Object.hasOwn(data, "harvestDate")) {
+      update.harvestDate = assertFutureHarvestDate(data.harvestDate);
+    }
+
+    const finalTotalKg = Object.hasOwn(data, "totalKg")
+      ? assertFinitePositiveNumber(data.totalKg, "Total quantity")
+      : batch.totalKg;
+
+    if (Object.hasOwn(data, "totalKg")) {
+      const soldKg = batch.totalKg - batch.availableKg;
+      const committedKg = soldKg + batch.reservedKg;
+
+      if (finalTotalKg < committedKg) {
+        throw createServiceError(
+          "Total quantity cannot be less than sold and reserved quantity",
+          400
+        );
+      }
+
+      const newAvailableKg = finalTotalKg - soldKg;
+      if (newAvailableKg < 0) {
+        throw createServiceError("Available quantity cannot become negative", 400);
+      }
+
+      update.totalKg = finalTotalKg;
+      update.availableKg = newAvailableKg;
+    }
+
+    if (Object.hasOwn(data, "pricePerKg")) {
+      update.pricePerKg = assertFinitePositiveNumber(data.pricePerKg, "Price per kg");
+    }
+
+    if (Object.hasOwn(data, "minOrderKg")) {
+      const minOrderKg = assertFinitePositiveNumber(data.minOrderKg, "Minimum order quantity");
+      if (minOrderKg > finalTotalKg) {
+        throw createServiceError("Minimum order quantity cannot exceed total quantity", 400);
+      }
+      update.minOrderKg = minOrderKg;
+    } else if (Object.hasOwn(data, "totalKg") && batch.minOrderKg > finalTotalKg) {
+      throw createServiceError("Minimum order quantity cannot exceed total quantity", 400);
+    }
+
+    if (Object.hasOwn(data, "deliveryCharge")) {
+      update.deliveryCharge = assertFiniteNonNegativeNumber(data.deliveryCharge, "Delivery charge");
+    }
+
+    const updatedBatch = await Batch.findOneAndUpdate(
+      {
+        _id: batchObjectId,
+        operatorId: operatorObjectId,
+        status: "open",
+        totalKg: batch.totalKg,
+        availableKg: batch.availableKg,
+        reservedKg: batch.reservedKg,
+        fulfillmentRevision: batch.fulfillmentRevision,
+        updatedAt: batch.updatedAt,
+      },
+      { $set: update },
+      { new: true, runValidators: true, session }
+    ).lean();
+
+    if (!updatedBatch) {
       throw createServiceError(
-        "Total quantity cannot be less than sold and reserved quantity",
-        400
+        "Batch could not be updated because it changed or is no longer available",
+        409
       );
     }
 
-    const newAvailableKg = finalTotalKg - soldKg;
-    if (newAvailableKg < 0) {
-      throw createServiceError("Available quantity cannot become negative", 400);
-    }
+    return toSafeOperatorBatch(updatedBatch);
+  }, "Batch could not be updated");
+}
 
-    update.totalKg = finalTotalKg;
-    update.availableKg = newAvailableKg;
-  }
+export async function cancelOperatorBatch(operatorId, batchId) {
+  const operatorObjectId = await getOperatorForListing(operatorId);
+  assertValidObjectId(batchId, "Invalid batch ID", 400);
+  const batchObjectId = toObjectId(batchId);
 
-  if (Object.hasOwn(data, "pricePerKg")) {
-    update.pricePerKg = assertFinitePositiveNumber(data.pricePerKg, "Price per kg");
-  }
-
-  if (Object.hasOwn(data, "minOrderKg")) {
-    const minOrderKg = assertFinitePositiveNumber(data.minOrderKg, "Minimum order quantity");
-    if (minOrderKg > finalTotalKg) {
-      throw createServiceError("Minimum order quantity cannot exceed total quantity", 400);
-    }
-    update.minOrderKg = minOrderKg;
-  } else if (Object.hasOwn(data, "totalKg") && batch.minOrderKg > finalTotalKg) {
-    throw createServiceError("Minimum order quantity cannot exceed total quantity", 400);
-  }
-
-  if (Object.hasOwn(data, "deliveryCharge")) {
-    update.deliveryCharge = assertFiniteNonNegativeNumber(data.deliveryCharge, "Delivery charge");
-  }
-
-  const updatedBatch = await Batch.findOneAndUpdate(
-    {
+  return runBatchTransaction(async (session) => {
+    const batch = await Batch.findOne({
       _id: batchObjectId,
       operatorId: operatorObjectId,
-      status: "open",
-      totalKg: batch.totalKg,
-      availableKg: batch.availableKg,
-      reservedKg: batch.reservedKg,
-      updatedAt: batch.updatedAt,
-    },
-    { $set: update },
-    { new: true, runValidators: true }
-  ).lean();
+    })
+      .session(session)
+      .lean();
 
-  if (!updatedBatch) {
-    throw createServiceError(
-      "Batch could not be updated because it changed or is no longer available",
-      409
+    if (!batch) {
+      throw createServiceError("Batch not found", 404);
+    }
+
+    if (batch.status !== "open") {
+      throw createServiceError("Only open batches can be cancelled", 409);
+    }
+
+    await assertNoOrdersForBatch(batchObjectId, session, "cancelled");
+
+    const updatedBatch = await Batch.findOneAndUpdate(
+      {
+        _id: batchObjectId,
+        operatorId: operatorObjectId,
+        status: "open",
+        fulfillmentRevision: batch.fulfillmentRevision,
+      },
+      { $set: { status: "cancelled" }, $inc: { fulfillmentRevision: 1 } },
+      { new: true, runValidators: true, session }
+    ).lean();
+
+    if (!updatedBatch) {
+      throw createServiceError("Batch could not be cancelled because it changed", 409);
+    }
+
+    return toSafeOperatorBatch(updatedBatch);
+  }, "Batch could not be cancelled");
+}
+
+export async function deleteOperatorBatch(operatorId, batchId) {
+  const operatorObjectId = await getOperatorForListing(operatorId);
+  assertValidObjectId(batchId, "Invalid batch ID", 400);
+  const batchObjectId = toObjectId(batchId);
+
+  return runBatchTransaction(async (session) => {
+    const batch = await Batch.findOne({
+      _id: batchObjectId,
+      operatorId: operatorObjectId,
+    })
+      .session(session)
+      .lean();
+
+    if (!batch) {
+      throw createServiceError("Batch not found", 404);
+    }
+
+    if (batch.status !== "open") {
+      throw createServiceError("Only open batches with no orders can be deleted", 409);
+    }
+
+    await assertNoOrdersForBatch(batchObjectId, session, "deleted");
+
+    const deleted = await Batch.deleteOne(
+      {
+        _id: batchObjectId,
+        operatorId: operatorObjectId,
+        status: "open",
+        fulfillmentRevision: batch.fulfillmentRevision,
+      },
+      { session }
     );
-  }
 
-  return updatedBatch;
+    if (deleted.deletedCount !== 1) {
+      throw createServiceError("Batch could not be deleted because it changed", 409);
+    }
+
+    return { batchId: batchId };
+  }, "Batch could not be deleted");
 }

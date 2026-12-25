@@ -35,7 +35,7 @@ const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 
 const POLL_INTERVAL = 2000;
-const MAX_ATTEMPTS = 6;
+const MAX_ATTEMPTS = 15;
 
 function storeJwt(token: string) {
   sessionStorage.setItem(JWT_STORAGE_KEY, token);

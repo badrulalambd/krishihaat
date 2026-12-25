@@ -6,10 +6,14 @@ import {
   getBuyerOrdersController,
   getBuyerOrderByIdController,
   getBuyerOrderSummaryController,
+  getOperatorDashboardSummaryController,
   getOperatorOrdersController,
   getOperatorOrderByIdController,
+  getOperatorBatchOrdersController,
   dispatchOrderController,
   deliverOrderController,
+  dispatchOperatorBatchController,
+  deliverOperatorBatchController,
 } from "./order.controller.js";
 
 const router = Router();
@@ -18,7 +22,31 @@ router.post("/", authMiddleware, authorizeRoles("user"), createOrderController);
 
 router.get("/", authMiddleware, authorizeRoles("user"), getBuyerOrdersController);
 router.get("/summary", authMiddleware, authorizeRoles("user"), getBuyerOrderSummaryController);
+router.get(
+  "/operator/summary",
+  authMiddleware,
+  requireVerifiedOperator,
+  getOperatorDashboardSummaryController
+);
 router.get("/operator", authMiddleware, requireVerifiedOperator, getOperatorOrdersController);
+router.get(
+  "/operator/batch/:batchId",
+  authMiddleware,
+  requireVerifiedOperator,
+  getOperatorBatchOrdersController
+);
+router.patch(
+  "/operator/batch/:batchId/dispatch",
+  authMiddleware,
+  requireVerifiedOperator,
+  dispatchOperatorBatchController
+);
+router.patch(
+  "/operator/batch/:batchId/deliver",
+  authMiddleware,
+  requireVerifiedOperator,
+  deliverOperatorBatchController
+);
 router.get(
   "/operator/:id",
   authMiddleware,
