@@ -11,6 +11,7 @@ import paymentRoutes from "./modules/payment/payment.route.js";
 import userRoutes from "./modules/user/user.route.js";
 import adminRoutes from "./modules/admin/admin.route.js";
 import { stripeWebhookController } from "./modules/payment/payment.webhook.controller.js";
+import { CROP_UPLOAD_DIR } from "./modules/crop/crop-image.service.js";
 import errorMiddleware from "./middlewares/error.middleware.js";
 
 const app = express();
@@ -33,9 +34,19 @@ app.post(
   stripeWebhookController
 );
 
-// Request parsing
-app.use(express.json());
+// Request parsing (larger limit supports base64 crop image uploads)
+app.use(express.json({ limit: "6mb" }));
 app.use(express.urlencoded({ extended: true }));
+
+// Locally uploaded crop images (filename is server-generated UUID)
+app.use(
+  "/uploads/crops",
+  express.static(CROP_UPLOAD_DIR, {
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    maxAge: "7d",
+    index: false,
+  })
+);
 
 // HTTP request logging
 if (process.env.NODE_ENV === "development") {

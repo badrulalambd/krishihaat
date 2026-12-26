@@ -4,6 +4,8 @@ import { BarChart3 } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { OperatorOverview } from "@/components/dashboard/operator-overview";
 
+export const instant = false;
+
 export const metadata = {
   title: "Operator Dashboard | KrishiHaat",
 };

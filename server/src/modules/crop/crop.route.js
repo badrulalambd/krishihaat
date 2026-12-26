@@ -4,16 +4,19 @@ import { authorizeRoles } from "../../middlewares/role.middleware.js";
 import {
   createCrop,
   deactivateCrop,
+  deleteCrop,
   getCropById,
   getCrops,
   reactivateCrop,
   updateCrop,
+  uploadCropImage,
 } from "./crop.controller.js";
 
 const router = Router();
 
 function includeInactive(req, _res, next) {
-  req.query.includeInactive = "true";
+  // Express 5 exposes req.query as a re-parsed getter, so mutating it does not persist.
+  req.includeInactive = true;
   next();
 }
 
@@ -23,6 +26,13 @@ router.get("/admin/:id", authMiddleware, authorizeRoles("admin"), includeInactiv
 router.get("/:id", getCropById);
 
 router.post("/", authMiddleware, authorizeRoles("admin"), createCrop);
+router.post(
+  "/upload-image",
+  authMiddleware,
+  authorizeRoles("admin"),
+  uploadCropImage
+);
+router.delete("/:id", authMiddleware, authorizeRoles("admin"), deleteCrop);
 router.patch(
   "/:id/deactivate",
   authMiddleware,

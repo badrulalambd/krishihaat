@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import * as cropService from "./crop.service.js";
+import { saveCropImageDataUrl } from "./crop-image.service.js";
 
 function sendError(res, statusCode, message) {
   return res.status(statusCode).json({
@@ -40,7 +41,10 @@ function normalizePaginationQuery(query = {}) {
 }
 
 function canIncludeInactive(req) {
-  return req.user?.role === "admin" && req.query?.includeInactive === "true";
+  return (
+    req.user?.role === "admin" &&
+    (req.includeInactive === true || req.query?.includeInactive === "true")
+  );
 }
 
 function sanitizeCropUpdatePayload(body = {}) {
@@ -151,6 +155,36 @@ export async function reactivateCrop(req, res) {
       success: true,
       message: "Crop reactivated successfully",
       data: crop,
+    });
+  } catch (error) {
+    return handleControllerError(res, error);
+  }
+}
+
+export async function deleteCrop(req, res) {
+  try {
+    const deleted = await cropService.deleteCrop(req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Crop deleted successfully",
+      data: deleted,
+    });
+  } catch (error) {
+    return handleControllerError(res, error);
+  }
+}
+
+export async function uploadCropImage(req, res) {
+  try {
+    const image = await saveCropImageDataUrl(req.body?.dataUrl);
+    const base = `${req.protocol}://${req.get("host")}`;
+    const url = new URL(`/uploads/crops/${image.filename}`, base).toString();
+
+    return res.status(201).json({
+      success: true,
+      message: "Crop image uploaded successfully",
+      data: { url, filename: image.filename, size: image.size, mime: image.mime },
     });
   } catch (error) {
     return handleControllerError(res, error);

@@ -5,6 +5,8 @@ import { Sparkles } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { BuyerOverview } from "@/components/dashboard/buyer-overview";
 
+export const instant = false;
+
 export const metadata = {
   title: "Buyer Dashboard | KrishiHaat",
 };

@@ -1,5 +1,10 @@
 import mongoose from "mongoose";
-import { listOperators, updateOperatorVerification } from "./admin.service.js";
+import {
+  getAdminDashboardSummary,
+  listAdminUsers,
+  listOperators,
+  updateOperatorVerification,
+} from "./admin.service.js";
 
 function normalizeControllerError(error) {
   if (error && Number.isInteger(error.statusCode) && error.message) {
@@ -52,6 +57,20 @@ export async function listOperatorsController(req, res, next) {
   }
 }
 
+export async function listAdminUsersController(req, res, next) {
+  try {
+    const result = await listAdminUsers(req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Users retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
 export async function updateOperatorVerificationController(req, res, next) {
   try {
     const validationError = validateVerificationBody(req.body);
@@ -68,6 +87,20 @@ export async function updateOperatorVerificationController(req, res, next) {
       success: true,
       message: "Operator verification updated successfully",
       data: operator,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function getAdminDashboardSummaryController(req, res, next) {
+  try {
+    const summary = await getAdminDashboardSummary();
+
+    return res.status(200).json({
+      success: true,
+      message: "Admin dashboard summary retrieved successfully",
+      data: summary,
     });
   } catch (error) {
     return next(normalizeControllerError(error));
