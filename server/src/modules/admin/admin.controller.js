@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import {
   getAdminDashboardSummary,
+  listAdminBatches,
+  listAdminTransactions,
   listAdminUsers,
   listOperators,
   updateOperatorVerification,
@@ -64,6 +66,34 @@ export async function listAdminUsersController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: "Users retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function listAdminBatchesController(req, res, next) {
+  try {
+    const result = await listAdminBatches(req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Batches retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    return next(normalizeControllerError(error));
+  }
+}
+
+export async function listAdminTransactionsController(req, res, next) {
+  try {
+    const result = await listAdminTransactions(req.query);
+
+    return res.status(200).json({
+      success: true,
+      message: "Transactions retrieved successfully",
       data: result,
     });
   } catch (error) {

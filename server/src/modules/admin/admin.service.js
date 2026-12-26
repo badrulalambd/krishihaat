@@ -156,6 +156,24 @@ const SAFE_USER_PROJECTION = {
   createdAt: 1,
 };
 
+const TRANSACTION_FILTERS = new Set(["all", "valid", "failed", "cancelled"]);
+
+const BATCH_STATUSES = new Set(["open", "dispatched", "delivered", "cancelled"]);
+
+const SAFE_BATCH_PROJECTION = {
+  _id: 1,
+  title: 1,
+  operatorName: 1,
+  operatorEmail: 1,
+  farmName: 1,
+  cropName: 1,
+  harvestDate: 1,
+  totalKg: 1,
+  availableKg: 1,
+  reservedKg: 1,
+  status: 1,
+};
+
 export async function listOperators(query = {}) {
   const { page, limit, skip } = parsePagination(query);
   const isVerified = parseIsVerifiedFilter(query.isVerified);
@@ -261,6 +279,317 @@ export async function listAdminUsers(query = {}) {
       totalPages,
     },
     counts,
+  };
+}
+
+function parseBatchStatusFilter(value) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return "all";
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized !== "all" && !BATCH_STATUSES.has(normalized)) {
+    throw createServiceError("Invalid status filter", 400);
+  }
+
+  return normalized;
+}
+
+function buildBatchSearchMatch(search) {
+  if (search === undefined || search === null) return {};
+  const trimmed = String(search).trim();
+  if (!trimmed) return {};
+  if (trimmed.length > 100) {
+    throw createServiceError("Search query is too long", 400);
+  }
+  const regex = { $regex: escapeRegex(trimmed), $options: "i" };
+  return {
+    $or: [{ title: regex }, { cropName: regex }, { operatorName: regex }, { farmName: regex }],
+  };
+}
+
+function roundKg(value) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(value * 100) / 100
+    : 0;
+}
+
+function toSafeAdminBatch(batch) {
+  const totalKg = roundKg(batch.totalKg);
+  const availableKg = roundKg(batch.availableKg);
+  const reservedKg = roundKg(batch.reservedKg);
+  // In the established inventory model, availableKg is unsold stock and reservedKg
+  // is the portion of that stock held by unpaid orders (unreserved = available - reserved).
+  // Paid orders decrement availableKg, matching the paid-only soldKg order aggregation
+  // and updateBatch's soldKg = totalKg - availableKg. Unpaid reservations are not sold.
+  const soldKg = Math.max(0, Math.round((totalKg - availableKg) * 100) / 100);
+
+  return {
+    id: batch._id.toString(),
+    title: typeof batch.title === "string" ? batch.title : "",
+    operatorName: typeof batch.operatorName === "string" ? batch.operatorName : "",
+    operatorEmail: typeof batch.operatorEmail === "string" ? batch.operatorEmail : "",
+    farmName: typeof batch.farmName === "string" ? batch.farmName : "",
+    cropName: typeof batch.cropName === "string" ? batch.cropName : "",
+    harvestDate: batch.harvestDate ?? null,
+    totalKg,
+    availableKg,
+    reservedKg,
+    soldKg,
+    status: typeof batch.status === "string" ? batch.status : "open",
+  };
+}
+
+export async function listAdminBatches(query = {}) {
+  const { page, limit, skip } = parsePagination(query);
+  const status = parseBatchStatusFilter(query.status);
+  const searchMatch = buildBatchSearchMatch(query.search);
+  const statusMatch = status === "all" ? {} : { status };
+
+  const [result] = await Batch.aggregate([
+    {
+      $facet: {
+        batches: [
+          { $match: searchMatch },
+          { $match: statusMatch },
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+          { $project: SAFE_BATCH_PROJECTION },
+        ],
+        total: [{ $match: searchMatch }, { $match: statusMatch }, { $count: "count" }],
+        counts: [
+          {
+            $group: {
+              _id: null,
+              all: { $sum: 1 },
+              open: { $sum: { $cond: [{ $eq: ["$status", "open"] }, 1, 0] } },
+              dispatched: { $sum: { $cond: [{ $eq: ["$status", "dispatched"] }, 1, 0] } },
+              cancelled: { $sum: { $cond: [{ $eq: ["$status", "cancelled"] }, 1, 0] } },
+            },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const countsRow = result?.counts?.[0];
+  const counts = {
+    all: typeof countsRow?.all === "number" ? countsRow.all : 0,
+    open: typeof countsRow?.open === "number" ? countsRow.open : 0,
+    dispatched: typeof countsRow?.dispatched === "number" ? countsRow.dispatched : 0,
+    cancelled: typeof countsRow?.cancelled === "number" ? countsRow.cancelled : 0,
+  };
+
+  const totalCount = typeof result?.total?.[0]?.count === "number" ? result.total[0].count : 0;
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+  const batches = Array.isArray(result?.batches) ? result.batches.map(toSafeAdminBatch) : [];
+
+  return {
+    batches,
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+    counts,
+  };
+}
+
+function parseTransactionFilter(value) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return "all";
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (!TRANSACTION_FILTERS.has(normalized)) {
+    throw createServiceError("Invalid status filter", 400);
+  }
+  return normalized;
+}
+
+function buildTransactionSearchMatch(search) {
+  if (search === undefined || search === null) return {};
+  const trimmed = String(search).trim();
+  if (!trimmed) return {};
+  if (trimmed.length > 100) {
+    throw createServiceError("Search query is too long", 400);
+  }
+  const regex = { $regex: escapeRegex(trimmed), $options: "i" };
+  return {
+    $or: [
+      { transactionReference: regex },
+      { buyerEmail: regex },
+      { operatorEmail: regex },
+      { cropName: regex },
+    ],
+  };
+}
+
+function toSafeAdminTransaction(row) {
+  return {
+    id: row._id.toString(),
+    transactionReference:
+      typeof row.transactionReference === "string" ? row.transactionReference : "",
+    buyerEmail: typeof row.buyerEmail === "string" ? row.buyerEmail : null,
+    operatorEmail: typeof row.operatorEmail === "string" ? row.operatorEmail : null,
+    cropName: typeof row.cropName === "string" ? row.cropName : null,
+    amount: roundMoney(typeof row.amount === "number" && Number.isFinite(row.amount) ? row.amount : 0),
+    currency: typeof row.currency === "string" && row.currency.trim() ? row.currency : "bdt",
+    method: typeof row.method === "string" && row.method.trim() ? row.method : null,
+    status: typeof row.transactionStatus === "string" ? row.transactionStatus : "pending",
+    date: row.transactionDate ?? null,
+  };
+}
+
+export async function listAdminTransactions(query = {}) {
+  const { page, limit, skip } = parsePagination(query);
+  const filter = parseTransactionFilter(query.filter);
+  const searchMatch = buildTransactionSearchMatch(query.search);
+  const filterMatch = filter === "all" ? {} : { transactionStatus: filter };
+
+  // Payment/Order lifecycle:
+  // - Valid: payment.status === "paid" (matching Admin Overview's paid-payment revenue)
+  // - Cancelled: payment.status === "expired" (expired Stripe checkout = cancelled attempt)
+  //   or associated order.status === "cancelled" on a non-paid payment
+  // - Failed: payment.status === "failed"
+  // - Pending: incomplete checkout attempts (creating / checkout_created), visible under All only
+  // Priority follows payment.service.js derivePaymentHistoryStatus: paid > cancelled > failed.
+  const [result] = await Payment.aggregate([
+    {
+      $lookup: {
+        from: "orders",
+        localField: "orderId",
+        foreignField: "_id",
+        as: "order",
+      },
+    },
+    { $unwind: { path: "$order", preserveNullAndEmptyArrays: true } },
+    {
+      $addFields: {
+        transactionReference: {
+          $concat: ["PAY-", { $toUpper: { $substrBytes: [{ $toString: "$_id" }, 16, 8] } }],
+        },
+        buyerEmail: "$order.buyerEmail",
+        operatorEmail: "$order.operatorEmail",
+        cropName: "$order.cropName",
+        method: { $cond: [{ $eq: ["$provider", "stripe"] }, "Stripe", null] },
+        transactionStatus: {
+          $cond: [
+            { $eq: ["$status", "paid"] },
+            "valid",
+            {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ["$status", "expired"] },
+                    { $eq: ["$order.status", "cancelled"] },
+                  ],
+                },
+                "cancelled",
+                {
+                  $cond: [{ $eq: ["$status", "failed"] }, "failed", "pending"],
+                },
+              ],
+            },
+          ],
+        },
+        transactionDate: {
+          $switch: {
+            branches: [
+              {
+                case: { $eq: ["$status", "paid"] },
+                then: { $ifNull: ["$paidAt", "$createdAt"] },
+              },
+              {
+                case: { $eq: ["$status", "expired"] },
+                then: { $ifNull: ["$expiredAt", "$createdAt"] },
+              },
+              {
+                case: { $eq: ["$status", "failed"] },
+                then: { $ifNull: ["$failedAt", "$createdAt"] },
+              },
+            ],
+            default: { $ifNull: ["$createdAt", "$order.updatedAt"] },
+          },
+        },
+      },
+    },
+    {
+      $facet: {
+        transactions: [
+          { $match: searchMatch },
+          { $match: filterMatch },
+          { $sort: { transactionDate: -1, _id: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+          {
+            $project: {
+              _id: 1,
+              transactionReference: 1,
+              buyerEmail: 1,
+              operatorEmail: 1,
+              cropName: 1,
+              amount: 1,
+              currency: 1,
+              method: 1,
+              transactionStatus: 1,
+              transactionDate: 1,
+            },
+          },
+        ],
+        total: [{ $match: searchMatch }, { $match: filterMatch }, { $count: "count" }],
+        summary: [
+          {
+            $group: {
+              _id: null,
+              all: { $sum: 1 },
+              valid: { $sum: { $cond: [{ $eq: ["$transactionStatus", "valid"] }, 1, 0] } },
+              failed: { $sum: { $cond: [{ $eq: ["$transactionStatus", "failed"] }, 1, 0] } },
+              cancelled: { $sum: { $cond: [{ $eq: ["$transactionStatus", "cancelled"] }, 1, 0] } },
+              totalValidRevenue: {
+                $sum: {
+                  $cond: [
+                    { $eq: ["$status", "paid"] },
+                    { $ifNull: ["$amount", 0] },
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const summaryRow = result?.summary?.[0];
+  const counts = {
+    all: typeof summaryRow?.all === "number" ? summaryRow.all : 0,
+    valid: typeof summaryRow?.valid === "number" ? summaryRow.valid : 0,
+    failed: typeof summaryRow?.failed === "number" ? summaryRow.failed : 0,
+    cancelled: typeof summaryRow?.cancelled === "number" ? summaryRow.cancelled : 0,
+  };
+  const totalCount = typeof result?.total?.[0]?.count === "number" ? result.total[0].count : 0;
+  const totalPages = totalCount === 0 ? 0 : Math.ceil(totalCount / limit);
+  const transactions = Array.isArray(result?.transactions)
+    ? result.transactions.map(toSafeAdminTransaction)
+    : [];
+
+  return {
+    transactions,
+    pagination: {
+      totalCount,
+      currentPage: page,
+      pageSize: limit,
+      totalPages,
+    },
+    counts,
+    summary: {
+      totalValidRevenue: roundMoney(summaryRow?.totalValidRevenue ?? 0),
+      totalTransactions: counts.all,
+      failedOrCancelled: counts.failed + counts.cancelled,
+    },
   };
 }
 
