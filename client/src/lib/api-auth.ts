@@ -2,7 +2,7 @@
 
 import { authClient } from "@/lib/auth-client";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+export const API_URL = process.env.API_URL || "http://localhost:5000";
 export const JWT_STORAGE_KEY = "krishihaat_jwt";
 export const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 

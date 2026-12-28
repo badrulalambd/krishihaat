@@ -48,7 +48,7 @@ type BatchFetchResult =
 
 async function getBatchById(id: string): Promise<BatchFetchResult> {
   const baseUrl = (
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
+    process.env.API_URL || "http://localhost:5000"
   ).replace(/\/+$/, "");
 
   try {

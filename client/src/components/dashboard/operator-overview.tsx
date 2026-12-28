@@ -64,7 +64,7 @@ type Summary = {
   recentBatches: RecentBatch[];
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+const API_URL = process.env.API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const CROP_COLORS = ["#176b45", "#2f8a5b", "#f4b942", "#8fbf6a", "#5aa37a", "#d99a2b"];

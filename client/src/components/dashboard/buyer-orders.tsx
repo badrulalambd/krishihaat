@@ -58,7 +58,7 @@ type OrderCounts = {
 
 type LoadState = "loading" | "ready" | "error" | "unauthorized";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+const API_URL = process.env.API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const PAGE_SIZE = 10;
