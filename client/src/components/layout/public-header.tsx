@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Leaf, Menu, X } from "lucide-react";
+import { Leaf, Menu, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
@@ -12,6 +12,7 @@ const navItems = [
   { href: "/", label: "Home" },
   { href: "/batches", label: "Browse Harvest" },
   { href: "/how-it-works", label: "How It Works" },
+  { href: "/ai-assistant", label: "AI Assistant", icon: Sparkles },
 ];
 
 function getDashboardHref(role: string | undefined) {
@@ -63,8 +64,12 @@ export function PublicHeader() {
             <Link
               key={item.href}
               href={item.href}
-              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className={cn(
+                "rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                item.icon && "inline-flex items-center gap-1.5"
+              )}
             >
+              {item.icon ? <item.icon className="size-4" aria-hidden="true" /> : null}
               {item.label}
             </Link>
           ))}
@@ -140,9 +145,13 @@ export function PublicHeader() {
             <Link
               key={item.href}
               href={item.href}
-              className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className={cn(
+                "rounded-lg px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                item.icon && "inline-flex items-center gap-2"
+              )}
               onClick={closeMobileMenu}
             >
+              {item.icon ? <item.icon className="size-4" aria-hidden="true" /> : null}
               {item.label}
             </Link>
           ))}

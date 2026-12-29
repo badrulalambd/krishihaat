@@ -10,6 +10,7 @@ import batchRoutes from "./modules/batch/batch.route.js";
 import paymentRoutes from "./modules/payment/payment.route.js";
 import userRoutes from "./modules/user/user.route.js";
 import adminRoutes from "./modules/admin/admin.route.js";
+import chatRoutes from "./modules/chat/chat.route.js";
 import { stripeWebhookController } from "./modules/payment/payment.webhook.controller.js";
 import { CROP_UPLOAD_DIR } from "./modules/crop/crop-image.service.js";
 import errorMiddleware from "./middlewares/error.middleware.js";
@@ -81,6 +82,9 @@ app.use("/api/users", userRoutes);
 
 // Admin routes
 app.use("/api/admin", adminRoutes);
+
+// AI Assistant routes
+app.use("/api/chat", chatRoutes);
 
 // Handle unknown routes
 app.use((req, res) => {
