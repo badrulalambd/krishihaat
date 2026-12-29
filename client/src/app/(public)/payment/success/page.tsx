@@ -28,8 +28,8 @@ type ViewState =
   | "unauthorized"
   | "error";
 
-const API_URL =
-  process.env.API_URL || "http://localhost:5000";
+const NEXT_PUBLIC_API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
@@ -96,7 +96,7 @@ function PaymentSuccessContent() {
 
     async function fetchPaymentStatus(token: string) {
       return fetch(
-        `${API_URL}/api/payments/order/${encodeURIComponent(orderId as string)}`,
+        `${NEXT_PUBLIC_API_URL}/api/payments/order/${encodeURIComponent(orderId as string)}`,
         {
           method: "GET",
           headers: {

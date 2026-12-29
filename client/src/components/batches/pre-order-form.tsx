@@ -22,7 +22,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  API_URL,
+  NEXT_PUBLIC_API_URL,
   JWT_CHANGE_EVENT,
   JWT_STORAGE_KEY,
   fetchWithAuth,
@@ -268,7 +268,7 @@ export function PreOrderForm({
 
     try {
       const { response, unauthorized } = await fetchWithAuth(
-        `${API_URL.replace(/\/+$/, "")}/api/payments/checkout`,
+        `${NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/payments/checkout`,
         {
           method: "POST",
           body: {
@@ -405,7 +405,7 @@ export function PreOrderForm({
 
     try {
       const { response, unauthorized } = await fetchWithAuth(
-        `${API_URL.replace(/\/+$/, "")}/api/orders`,
+        `${NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/orders`,
         {
           method: "POST",
           body: {

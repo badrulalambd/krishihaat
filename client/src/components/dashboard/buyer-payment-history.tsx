@@ -48,7 +48,7 @@ type Summary = {
 
 type LoadState = "loading" | "ready" | "error" | "unauthorized";
 
-const API_URL = process.env.API_URL || "http://localhost:5000";
+const NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const PAGE_SIZE = 10;
@@ -186,7 +186,7 @@ export function BuyerPaymentHistory() {
       setErrorMessage("");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const params = new URLSearchParams();
         params.set("page", String(page));
         params.set("limit", String(PAGE_SIZE));

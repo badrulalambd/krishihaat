@@ -64,7 +64,7 @@ type Summary = {
   recentBatches: RecentBatch[];
 };
 
-const API_URL = process.env.API_URL || "http://localhost:5000";
+const NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const CROP_COLORS = ["#176b45", "#2f8a5b", "#f4b942", "#8fbf6a", "#5aa37a", "#d99a2b"];
@@ -220,7 +220,7 @@ export function OperatorOverview() {
       setErrorMessage("");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const url = `${base}/api/orders/operator/summary`;
 
         let token = await resolveJwtToken();

@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
+import { NEXT_PUBLIC_API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
 
 type TransactionStatus = "valid" | "failed" | "cancelled" | "pending";
 type FilterKey = "all" | "valid" | "failed" | "cancelled";
@@ -48,7 +48,7 @@ type Pagination = {
   totalPages: number;
 };
 
-const API_BASE = API_URL.replace(/\/+$/, "");
+const API_BASE = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 const PAGE_SIZE = 10;
 const EMPTY_COUNTS: TransactionCounts = { all: 0, valid: 0, failed: 0, cancelled: 0 };
 const EMPTY_SUMMARY: TransactionSummary = {

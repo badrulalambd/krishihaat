@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
-import { API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
+import { NEXT_PUBLIC_API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
 
 type Crop = {
   _id: string;
@@ -45,7 +45,7 @@ type LoadState = "loading" | "ready" | "error" | "unauthorized" | "forbidden";
 
 type Feedback = { tone: "success" | "error"; message: string };
 
-const API_BASE = API_URL.replace(/\/+$/, "");
+const API_BASE = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 const PAGE_SIZE = 10;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([

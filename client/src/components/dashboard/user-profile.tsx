@@ -41,7 +41,7 @@ type EditableField = "name" | "phone" | "district" | "address" | "farmName";
 type ProfileForm = Record<EditableField, string>;
 type FormErrors = Partial<Record<EditableField, string>>;
 
-const API_URL = process.env.API_URL || "http://localhost:5000";
+const NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const ROLES: Role[] = ["user", "operator", "admin"];
@@ -255,7 +255,7 @@ export function UserProfile({ role }: { role: Role }) {
       setState("loading");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const { response, unauthorized } = await fetchWithAuth(
           `${base}/api/users/me`,
           "GET"
@@ -333,7 +333,7 @@ export function UserProfile({ role }: { role: Role }) {
 
     setSubmitting(true);
     try {
-      const base = API_URL.replace(/\/+$/, "");
+      const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
       const { response, unauthorized } = await fetchWithAuth(
         `${base}/api/users/me`,
         "PATCH",

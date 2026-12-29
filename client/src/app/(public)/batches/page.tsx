@@ -223,7 +223,7 @@ async function getBatches(
   params: URLSearchParams
 ): Promise<BatchesResult> {
   const baseUrl =
-    process.env.API_URL || "http://localhost:5000";
+    process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
   try {
     const response = await fetch(

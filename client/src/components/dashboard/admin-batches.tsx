@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
+import { NEXT_PUBLIC_API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
 
 type BatchStatus = "open" | "dispatched" | "delivered" | "cancelled";
 type FilterKey = "all" | "open" | "dispatched" | "cancelled";
@@ -44,7 +44,7 @@ type Pagination = {
   totalPages: number;
 };
 
-const API_BASE = API_URL.replace(/\/+$/, "");
+const API_BASE = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 const PAGE_SIZE = 10;
 const EMPTY_COUNTS: BatchCounts = { all: 0, open: 0, dispatched: 0, cancelled: 0 };
 

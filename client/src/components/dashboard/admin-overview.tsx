@@ -30,7 +30,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
+import { NEXT_PUBLIC_API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
 
 type LoadState = "loading" | "ready" | "error" | "unauthorized" | "forbidden";
 
@@ -263,7 +263,7 @@ export function AdminOverview() {
       setErrorMessage("");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const { response, unauthorized } = await fetchWithAuth(`${base}/api/admin/dashboard/summary`);
 
         if (cancelled) return;

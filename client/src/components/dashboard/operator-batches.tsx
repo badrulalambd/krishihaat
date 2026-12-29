@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  API_URL,
+  NEXT_PUBLIC_API_URL,
   fetchWithAuth,
   getApiErrorMessage,
   isPlainObject,
@@ -299,7 +299,7 @@ export function OperatorBatches() {
       setState("loading");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const params = new URLSearchParams({
           page: String(page),
           limit: String(PAGE_SIZE),
@@ -364,7 +364,7 @@ export function OperatorBatches() {
       setProcessingAction(true);
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const batchId = encodeURIComponent(pending.batch._id);
 
         let url: string;

@@ -15,7 +15,7 @@ import {
   Truck,
 } from "lucide-react";
 import {
-  API_URL,
+  NEXT_PUBLIC_API_URL,
   fetchWithAuth,
   isPlainObject,
 } from "@/lib/api-auth";
@@ -214,7 +214,7 @@ export function OperatorBatchOrders({ batchId }: { batchId: string }) {
       setState("loading");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const params = new URLSearchParams({
           page: String(page),
           limit: String(PAGE_SIZE),

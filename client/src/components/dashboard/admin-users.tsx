@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog";
-import { API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
+import { NEXT_PUBLIC_API_URL, fetchWithAuth, getApiErrorMessage, isPlainObject } from "@/lib/api-auth";
 
 type AdminUser = {
   id: string;
@@ -50,7 +50,7 @@ type LoadState = "loading" | "ready" | "error" | "unauthorized" | "forbidden";
 type Feedback = { tone: "success" | "error"; message: string };
 type VerificationTarget = { user: AdminUser; nextVerified: boolean };
 
-const API_BASE = API_URL.replace(/\/+$/, "");
+const API_BASE = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 const PAGE_SIZE = 10;
 const EMPTY_COUNTS: UserCounts = {
   all: 0,

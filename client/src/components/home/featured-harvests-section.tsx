@@ -13,7 +13,7 @@ type BatchesApiResponse = {
 };
 
 async function getFeaturedBatches(): Promise<{ batches: FeaturedBatch[]; error: boolean }> {
-  const baseUrl = process.env.API_URL || "http://localhost:5000";
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
   try {
     const response = await fetch(`${baseUrl}/api/batches?limit=4&sort=newest`, {

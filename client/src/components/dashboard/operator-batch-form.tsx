@@ -47,7 +47,7 @@ type BatchForm = {
 type FormErrors = Partial<Record<keyof BatchForm, string>>;
 type CropsState = "loading" | "ready" | "error";
 
-const API_URL = process.env.API_URL || "http://localhost:5000";
+const NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
 const TITLE_MAX_LENGTH = 150;
@@ -300,7 +300,7 @@ export function OperatorBatchForm({ batchId }: { batchId?: string } = {}) {
       setCropsState("loading");
 
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const allCrops: Crop[] = [];
         let page = 1;
         let totalPages = 1;
@@ -357,7 +357,7 @@ export function OperatorBatchForm({ batchId }: { batchId?: string } = {}) {
     async function loadBatch() {
       setBatchState("loading");
       try {
-        const base = API_URL.replace(/\/+$/, "");
+        const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
         const { response, unauthorized } = await fetchWithAuth(
           `${base}/api/batches/operator/${encodeURIComponent(currentBatchId ?? "")}`,
           "GET"
@@ -433,7 +433,7 @@ export function OperatorBatchForm({ batchId }: { batchId?: string } = {}) {
     setSubmitting(true);
 
     try {
-      const base = API_URL.replace(/\/+$/, "");
+      const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
       const editablePayload = {
         title: form.title.trim(),
         description: form.description.trim(),
