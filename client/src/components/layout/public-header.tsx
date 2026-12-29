@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Leaf, Menu, Sparkles, X } from "lucide-react";
+import {
+  ChevronDown,
+  Leaf,
+  Menu,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
@@ -10,8 +16,9 @@ import { LogoutButton } from "@/app/dashboard/logout-button";
 
 const navItems = [
   { href: "/", label: "Home" },
-  { href: "/batches", label: "Browse Harvest" },
+  { href: "/batches", label: "Browse Batches" },
   { href: "/how-it-works", label: "How It Works" },
+  { href: "/about", label: "About" },
   { href: "/ai-assistant", label: "AI Assistant", icon: Sparkles },
 ];
 
@@ -28,6 +35,129 @@ function getDashboardHref(role: string | undefined) {
   }
 }
 
+function getInitials(name: string | null | undefined) {
+  if (!name?.trim()) return "U";
+
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
+
+function ProfileDropdown({
+  user,
+  dashboardHref,
+  onClose,
+}: {
+  user: {
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+    role?: string | null;
+  };
+  dashboardHref: string | null;
+  onClose?: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  const closeDropdown = () => {
+    setIsOpen(false);
+    onClose?.();
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setIsOpen((open) => !open)}
+        className="flex items-center gap-2 rounded-full border border-border bg-background p-1 pr-2 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        aria-label="Open profile menu"
+        aria-expanded={isOpen}
+      >
+        {user.image ? (
+          <img
+            src={user.image}
+            alt={user.name || "Profile"}
+            className="size-9 rounded-full object-cover"
+          />
+        ) : (
+          <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+            {getInitials(user.name)}
+          </span>
+        )}
+
+        <ChevronDown
+          className={cn(
+            "size-4 text-muted-foreground transition-transform",
+            isOpen && "rotate-180"
+          )}
+          aria-hidden="true"
+        />
+      </button>
+
+      {isOpen ? (
+        <>
+          <button
+            type="button"
+            className="fixed inset-0 z-40 cursor-default"
+            aria-label="Close profile menu"
+            onClick={() => setIsOpen(false)}
+          />
+
+          <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-white shadow-lg">
+            <div className="border-b border-border px-4 py-3">
+              <p className="truncate text-sm font-semibold text-foreground">
+                {user.name || "User"}
+              </p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {user.email}
+              </p>
+              {user.role ? (
+                <span className="mt-2 inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold capitalize text-primary">
+                  {user.role}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="p-2">
+              {dashboardHref ? (
+                <Link
+                  href={dashboardHref}
+                  onClick={closeDropdown}
+                  className="block rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+                >
+                  Dashboard
+                </Link>
+              ) : null}
+
+              <Link
+                href={
+                  user.role === "operator"
+                    ? "/operator/dashboard/profile"
+                    : user.role === "admin"
+                      ? "/admin/dashboard/profile"
+                      : "/dashboard/profile"
+                }
+                onClick={closeDropdown}
+                className="block rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+              >
+                Profile
+              </Link>
+
+              <div className="mt-1 border-t border-border pt-2">
+                <LogoutButton />
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function PublicHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { data: session, isPending } = authClient.useSession();
@@ -39,7 +169,7 @@ export function PublicHeader() {
   const closeMobileMenu = () => setIsMenuOpen(false);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border/80 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90">
+    <header className="sticky top-0 z-50 border-b border-border/80 bg-white/95 backdrop-blur supports-backdrop-filter:bg-white/90">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Link
           href="/"
@@ -78,20 +208,10 @@ export function PublicHeader() {
         <div className="hidden items-center gap-2 md:flex">
           {!isPending ? (
             user ? (
-              <>
-                {dashboardHref ? (
-                  <Link
-                    href={dashboardHref}
-                    className={cn(
-                      buttonVariants({ variant: "default", size: "default" }),
-                      "min-w-28"
-                    )}
-                  >
-                    Dashboard
-                  </Link>
-                ) : null}
-                <LogoutButton />
-              </>
+              <ProfileDropdown
+                user={user}
+                dashboardHref={dashboardHref}
+              />
             ) : (
               <>
                 <Link
@@ -107,27 +227,37 @@ export function PublicHeader() {
                     "min-w-28"
                   )}
                 >
-                  Get Started
+                  Register
                 </Link>
               </>
             )
           ) : null}
         </div>
 
-        <button
-          type="button"
-          className="inline-flex size-10 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:hidden"
-          aria-label={isMenuOpen ? "Close menu" : "Open menu"}
-          aria-expanded={isMenuOpen}
-          aria-controls="public-mobile-nav"
-          onClick={() => setIsMenuOpen((open) => !open)}
-        >
-          {isMenuOpen ? (
-            <X className="size-5" aria-hidden="true" />
-          ) : (
-            <Menu className="size-5" aria-hidden="true" />
-          )}
-        </button>
+        <div className="flex items-center gap-2 md:hidden">
+          {!isPending && user ? (
+            <ProfileDropdown
+              user={user}
+              dashboardHref={dashboardHref}
+              onClose={closeMobileMenu}
+            />
+          ) : null}
+
+          <button
+            type="button"
+            className="inline-flex size-10 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            aria-label={isMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={isMenuOpen}
+            aria-controls="public-mobile-nav"
+            onClick={() => setIsMenuOpen((open) => !open)}
+          >
+            {isMenuOpen ? (
+              <X className="size-5" aria-hidden="true" />
+            ) : (
+              <Menu className="size-5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
       <div
@@ -156,48 +286,28 @@ export function PublicHeader() {
             </Link>
           ))}
 
-          {!isPending ? (
+          {!isPending && !user ? (
             <div className="mt-3 flex flex-col gap-2 border-t border-border/70 pt-4">
-              {user ? (
-                <>
-                  {dashboardHref ? (
-                    <Link
-                      href={dashboardHref}
-                      className={cn(
-                        buttonVariants({ variant: "default", size: "default" }),
-                        "w-full justify-center"
-                      )}
-                      onClick={closeMobileMenu}
-                    >
-                      Dashboard
-                    </Link>
-                  ) : null}
-                  <LogoutButton />
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/login"
-                    className={cn(
-                      buttonVariants({ variant: "outline", size: "default" }),
-                      "w-full justify-center"
-                    )}
-                    onClick={closeMobileMenu}
-                  >
-                    Login
-                  </Link>
-                  <Link
-                    href="/register"
-                    className={cn(
-                      buttonVariants({ variant: "default", size: "default" }),
-                      "w-full justify-center"
-                    )}
-                    onClick={closeMobileMenu}
-                  >
-                    Get Started
-                  </Link>
-                </>
-              )}
+              <Link
+                href="/login"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "default" }),
+                  "w-full justify-center"
+                )}
+                onClick={closeMobileMenu}
+              >
+                Login
+              </Link>
+              <Link
+                href="/register"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "default" }),
+                  "w-full justify-center"
+                )}
+                onClick={closeMobileMenu}
+              >
+                Register
+              </Link>
             </div>
           ) : null}
         </nav>

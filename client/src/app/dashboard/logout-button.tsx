@@ -42,7 +42,7 @@ export function LogoutButton() {
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-col gap-2">
       <Button type="button" variant="outline" onClick={handleSignOut} disabled={isSigningOut}>
         {isSigningOut ? (
           <>
@@ -50,7 +50,7 @@ export function LogoutButton() {
             Signing out...
           </>
         ) : (
-          "Sign out"
+          "Log out"
         )}
       </Button>
       {error ? (
