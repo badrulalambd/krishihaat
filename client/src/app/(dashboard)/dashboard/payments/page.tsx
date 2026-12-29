@@ -4,6 +4,8 @@ import { CreditCard } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { BuyerPaymentHistory } from "@/components/dashboard/buyer-payment-history";
 
+export const instant = false;
+
 export const metadata = {
   title: "Payment History | KrishiHaat",
 };

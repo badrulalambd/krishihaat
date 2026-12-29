@@ -206,7 +206,7 @@ export function LoginForm({ returnTo }: LoginFormProps) {
   }
 
   return (
-    <main className="min-h-screen bg-muted/30 px-4 py-10 sm:px-6 sm:py-14">
+    <main className="bg-muted/30 px-4 py-10 sm:px-6 sm:py-14">
       <div className="mx-auto flex w-full max-w-md flex-col gap-6">
         <div className="flex items-center gap-3">
           <div className="bg-primary text-primary-foreground flex size-10 items-center justify-center rounded-xl">

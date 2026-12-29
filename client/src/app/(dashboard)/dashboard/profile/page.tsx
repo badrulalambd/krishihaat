@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { UserProfile } from "@/components/dashboard/user-profile";
 
+export const instant = false;
+
 export const metadata = {
   title: "Profile | KrishiHaat",
 };

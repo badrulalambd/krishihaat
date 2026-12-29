@@ -4,6 +4,8 @@ import { Package } from "lucide-react";
 import { auth } from "@/lib/auth";
 import { BuyerOrders } from "@/components/dashboard/buyer-orders";
 
+export const instant = false;
+
 export const metadata = {
   title: "My Orders | KrishiHaat",
 };
