@@ -508,7 +508,7 @@ export function BuyerPaymentHistory() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-stone-600">
-                        {row.method ?? "—"}
+                        {row.method?.trim() ? row.method.trim() : "N/A"}
                       </td>
                       <td className="px-4 py-4">
                         <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusClasses(row.status)}`}>

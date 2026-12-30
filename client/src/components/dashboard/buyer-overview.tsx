@@ -15,9 +15,11 @@ import {
   Loader2,
   Package,
   RefreshCw,
+  Scale,
   ShoppingBag,
   Store,
   TrendingUp,
+  Truck,
   UserRound,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
@@ -50,10 +52,28 @@ type OrderSummary = {
   totalAmountPaid: number;
 };
 
+type OrderCounts = {
+  all: number;
+  pending: number;
+  confirmed: number;
+  dispatched: number;
+  delivered: number;
+  cancelled: number;
+  failed: number;
+};
+
 type LoadState = "loading" | "ready" | "error" | "unauthorized";
 
 const NEXT_PUBLIC_API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+const ORDERS_PAGE_SIZE = 100;
+const SUCCESSFUL_ORDER_STATUSES = new Set<OrderStatus>([
+  "pending",
+  "confirmed",
+  "dispatched",
+  "delivered",
+]);
 
 const JWT_STORAGE_KEY = "krishihaat_jwt";
 const JWT_CHANGE_EVENT = "krishihaat:jwt-change";
@@ -241,6 +261,30 @@ function isRecentOrder(value: unknown): value is RecentOrder {
   );
 }
 
+function isOrderCounts(value: unknown): value is OrderCounts {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const v = value as Record<string, unknown>;
+  const keys: (keyof OrderCounts)[] = [
+    "all",
+    "pending",
+    "confirmed",
+    "dispatched",
+    "delivered",
+    "cancelled",
+    "failed",
+  ];
+
+  return keys.every(
+    (key) =>
+      typeof v[key] === "number" &&
+      Number.isFinite(v[key] as number) &&
+      (v[key] as number) >= 0
+  );
+}
+
 async function fetchJson(
   url: string,
   token: string
@@ -254,34 +298,18 @@ async function fetchJson(
   });
 }
 
-async function fetchDashboardData(): Promise<
-  | { unauthorized: true }
-  | {
-      unauthorized: false;
-      summaryResponse: Response;
-      ordersResponse: Response;
-    }
-> {
-  const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
-
-  const summaryUrl = `${base}/api/orders/summary`;
-  const ordersUrl = `${base}/api/orders?limit=5&sort=newest&page=1`;
-
+async function fetchJsonWithAuthRetry(
+  url: string
+): Promise<{ unauthorized: true } | { unauthorized: false; response: Response }> {
   let token = await resolveJwtToken();
 
   if (!token) {
     return { unauthorized: true };
   }
 
-  let [summaryResponse, ordersResponse] = await Promise.all([
-    fetchJson(summaryUrl, token),
-    fetchJson(ordersUrl, token),
-  ]);
+  let response = await fetchJson(url, token);
 
-  if (
-    summaryResponse.status === 401 ||
-    ordersResponse.status === 401
-  ) {
+  if (response.status === 401) {
     const refreshed = await refreshJwtToken();
 
     if (!refreshed) {
@@ -289,24 +317,44 @@ async function fetchDashboardData(): Promise<
     }
 
     token = refreshed;
+    response = await fetchJson(url, token);
 
-    [summaryResponse, ordersResponse] = await Promise.all([
-      fetchJson(summaryUrl, token),
-      fetchJson(ordersUrl, token),
-    ]);
-
-    if (
-      summaryResponse.status === 401 ||
-      ordersResponse.status === 401
-    ) {
+    if (response.status === 401) {
       return { unauthorized: true };
     }
   }
 
+  return { unauthorized: false, response };
+}
+
+async function fetchDashboardData(): Promise<
+  | { unauthorized: true }
+  | {
+      unauthorized: false;
+      summaryResponse: Response;
+      ordersResponse: Response;
+      base: string;
+    }
+> {
+  const base = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
+
+  const summaryUrl = `${base}/api/orders/summary`;
+  const ordersUrl = `${base}/api/orders?limit=${ORDERS_PAGE_SIZE}&sort=newest&page=1`;
+
+  const [summaryResult, ordersResult] = await Promise.all([
+    fetchJsonWithAuthRetry(summaryUrl),
+    fetchJsonWithAuthRetry(ordersUrl),
+  ]);
+
+  if (summaryResult.unauthorized || ordersResult.unauthorized) {
+    return { unauthorized: true };
+  }
+
   return {
     unauthorized: false,
-    summaryResponse,
-    ordersResponse,
+    summaryResponse: summaryResult.response,
+    ordersResponse: ordersResult.response,
+    base,
   };
 }
 
@@ -385,6 +433,8 @@ export function BuyerOverview() {
   const [state, setState] = useState<LoadState>("loading");
   const [summary, setSummary] = useState<OrderSummary | null>(null);
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
+  const [activeOrders, setActiveOrders] = useState(0);
+  const [totalKgPurchased, setTotalKgPurchased] = useState(0);
   const [errorMessage, setErrorMessage] = useState("");
   const [retryKey, setRetryKey] = useState(0);
 
@@ -408,7 +458,7 @@ export function BuyerOverview() {
           return;
         }
 
-        const { summaryResponse, ordersResponse } = result;
+        const { summaryResponse, ordersResponse, base } = result;
 
         if (!summaryResponse.ok || !ordersResponse.ok) {
           throw new Error("Failed to load dashboard data");
@@ -421,39 +471,90 @@ export function BuyerOverview() {
           !summaryBody ||
           typeof summaryBody !== "object" ||
           (summaryBody as { success?: unknown }).success !== true ||
-          !isOrderSummary(
-            (summaryBody as { data?: unknown }).data
-          )
+          !isOrderSummary((summaryBody as { data?: unknown }).data)
         ) {
           throw new Error("Invalid summary response");
         }
 
-        const ordersData = (
-          ordersBody as {
-            success?: unknown;
-            data?: { orders?: unknown };
-          }
-        )?.data;
-
-        const orders =
-          (ordersBody as { success?: unknown })?.success === true &&
-          ordersData &&
-          Array.isArray(ordersData.orders) &&
-          ordersData.orders.every(isRecentOrder)
-            ? ordersData.orders
+        const ordersData =
+          (ordersBody as { success?: unknown })?.success === true
+            ? (ordersBody as { data?: unknown }).data
             : null;
 
-        if (!orders) {
+        if (
+          !ordersData ||
+          typeof ordersData !== "object" ||
+          !Array.isArray((ordersData as { orders?: unknown }).orders) ||
+          !(ordersData as { orders: unknown[] }).orders.every(isRecentOrder) ||
+          !isOrderCounts((ordersData as { counts?: unknown }).counts)
+        ) {
           throw new Error("Invalid orders response");
+        }
+
+        const parsedOrders = (ordersData as { orders: RecentOrder[] }).orders;
+        const counts = (ordersData as { counts: OrderCounts }).counts;
+        const pagination = (ordersData as { pagination?: unknown }).pagination;
+        const totalPages =
+          pagination &&
+          typeof pagination === "object" &&
+          typeof (pagination as { totalPages?: unknown }).totalPages === "number"
+            ? ((pagination as { totalPages: number }).totalPages)
+            : 1;
+
+        let kgPurchased = 0;
+        for (const order of parsedOrders) {
+          if (SUCCESSFUL_ORDER_STATUSES.has(order.status)) {
+            kgPurchased += order.quantityKg;
+          }
+        }
+
+        if (totalPages > 1) {
+          for (let page = 2; page <= totalPages; page += 1) {
+            const pageResult = await fetchJsonWithAuthRetry(
+              `${base}/api/orders?limit=${ORDERS_PAGE_SIZE}&sort=newest&page=${page}`
+            );
+
+            if (cancelled) return;
+
+            if (pageResult.unauthorized) {
+              setState("unauthorized");
+              setErrorMessage(
+                "Your session has expired. Please sign in again to view your dashboard."
+              );
+              return;
+            }
+
+            if (!pageResult.response.ok) {
+              throw new Error("Failed to load dashboard data");
+            }
+
+            const pageBody: unknown = await pageResult.response.json();
+            const pageOrders =
+              (pageBody as { success?: unknown })?.success === true &&
+              Array.isArray(
+                (pageBody as { data?: { orders?: unknown } })?.data?.orders
+              )
+                ? ((pageBody as { data: { orders: unknown[] } }).data.orders)
+                : null;
+
+            if (!pageOrders || !pageOrders.every(isRecentOrder)) {
+              throw new Error("Invalid orders response");
+            }
+
+            for (const order of pageOrders) {
+              if (SUCCESSFUL_ORDER_STATUSES.has(order.status)) {
+                kgPurchased += order.quantityKg;
+              }
+            }
+          }
         }
 
         if (cancelled) return;
 
-        setSummary(
-          (summaryBody as { data: OrderSummary }).data
-        );
-
-        setRecentOrders(orders);
+        setSummary((summaryBody as { data: OrderSummary }).data);
+        setRecentOrders(parsedOrders.slice(0, 5));
+        setActiveOrders(counts.confirmed + counts.dispatched);
+        setTotalKgPurchased(Math.round(kgPurchased * 100) / 100);
         setState("ready");
       } catch {
         if (cancelled) return;
@@ -484,7 +585,7 @@ export function BuyerOverview() {
         aria-live="polite"
       >
         <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-          {[0, 1, 2, 3].map((item) => (
+          {[0, 1, 2, 3, 4, 5].map((item) => (
             <div
               key={item}
               className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"
@@ -632,6 +733,24 @@ export function BuyerOverview() {
           icon={Banknote}
           iconClassName="bg-brand-gold/15 text-brand-ink"
           description="Across all paid orders"
+        />
+
+        <StatCard
+          label="Active orders"
+          value={String(activeOrders)}
+          icon={Truck}
+          iconClassName="bg-blue-50 text-blue-700"
+          description="Confirmed or dispatched"
+        />
+
+        <StatCard
+          label="Total kg purchased"
+          value={`${new Intl.NumberFormat("en-BD", {
+            maximumFractionDigits: 2,
+          }).format(totalKgPurchased)} kg`}
+          icon={Scale}
+          iconClassName="bg-brand-green/10 text-brand-green"
+          description="Across successful orders"
         />
       </div>
 

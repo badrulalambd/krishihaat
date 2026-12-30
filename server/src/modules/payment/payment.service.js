@@ -667,6 +667,13 @@ function pickRelevantPayment(order) {
   return null;
 }
 
+function formatPaymentMethod(provider) {
+  if (typeof provider !== "string") return null;
+  const trimmed = provider.trim();
+  if (!trimmed) return null;
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
 export async function getBuyerPaymentHistory(buyerId, query = {}) {
   assertValidObjectId(buyerId, "Invalid buyer ID");
 
@@ -696,7 +703,7 @@ export async function getBuyerPaymentHistory(buyerId, query = {}) {
             },
           },
           { $sort: { createdAt: -1 } },
-          { $project: { _id: 1, status: 1, createdAt: 1 } },
+          { $project: { _id: 1, status: 1, createdAt: 1, provider: 1 } },
         ],
         as: "paymentAttempts",
       },
@@ -819,7 +826,7 @@ export async function getBuyerPaymentHistory(buyerId, query = {}) {
         cropImage: typeof order.image === "string" ? order.image : null,
         amount: typeof order.totalAmount === "number" ? order.totalAmount : 0,
         currency: "bdt",
-        method: null,
+        method: formatPaymentMethod(relevantPayment?.provider),
         status: derivedStatus,
         createdAt: order.createdAt,
       };
