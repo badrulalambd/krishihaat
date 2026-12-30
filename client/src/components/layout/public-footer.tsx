@@ -21,9 +21,9 @@ const cropCategories = [
 ];
 
 const contactItems = [
-  { label: "Email", icon: Mail },
-  { label: "Phone", icon: Phone },
-  { label: "Address", icon: MapPin },
+  { label: "badrulalam.ju@gmail.com", icon: Mail },
+  { label: "+8801609004573", icon: Phone },
+  { label: "Shonir akhra, Dhaka 1236, Bangladesh", icon: MapPin },
 ];
 
 function FacebookIcon({ className }: { className?: string }) {
@@ -113,10 +113,6 @@ export function PublicFooter() {
           <p className="mt-5 text-sm font-medium leading-6 text-foreground">
             Connecting fresh harvests with the people who need them.
           </p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            A trusted agricultural marketplace connecting local producers,
-            operators, and buyers with fresh harvests and transparent trade.
-          </p>
 
           <div className="mt-6">
             <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -199,14 +195,10 @@ export function PublicFooter() {
                 />
                 <span className="text-sm text-muted-foreground">
                   <span className="font-medium text-foreground">{label}:</span>{" "}
-                  Coming soon
                 </span>
               </li>
             ))}
           </ul>
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">
-            Official contact channels will be published here.
-          </p>
         </div>
       </div>
 

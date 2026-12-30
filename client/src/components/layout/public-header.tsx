@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { getRoleDashboardHref } from "@/lib/dashboard-redirect";
 import { LogoutButton } from "@/app/dashboard/logout-button";
 
 const navItems = [
@@ -25,16 +26,11 @@ const navItems = [
 ];
 
 function getDashboardHref(role: string | undefined) {
-  switch (role) {
-    case "operator":
-      return "/operator/dashboard";
-    case "admin":
-      return "/admin/dashboard";
-    case "user":
-      return "/dashboard";
-    default:
-      return null;
+  if (role !== "user" && role !== "operator" && role !== "admin") {
+    return null;
   }
+
+  return getRoleDashboardHref(role);
 }
 
 function getInitials(name: string | null | undefined) {

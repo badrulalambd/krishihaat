@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
+import { getRoleDashboardHref } from "@/lib/dashboard-redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -109,10 +111,33 @@ export default function RegisterPage() {
     Partial<Record<FieldName, string>>
   >({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function redirectIfAuthenticated() {
+      try {
+        const { data: session } = await authClient.getSession();
+        if (session && !cancelled) {
+          router.replace(
+            getRoleDashboardHref(String(session.user.role ?? "user"))
+          );
+          router.refresh();
+        }
+      } catch {
+        // Guests should still be able to register if the session check fails.
+      }
+    }
+
+    void redirectIfAuthenticated();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const isOperator = form.role === "operator";
 
@@ -135,6 +160,32 @@ export default function RegisterPage() {
     setFormError(null);
   }
 
+  async function handleGoogleSignIn() {
+    if (isGoogleSubmitting || isSubmitting) {
+      return;
+    }
+
+    setFormError(null);
+    setIsGoogleSubmitting(true);
+
+    try {
+      const { error } = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: `${window.location.origin}/login?social=google`,
+      });
+
+      if (error) {
+        setFormError(
+          error.message || "Unable to sign in with Google. Please try again."
+        );
+        setIsGoogleSubmitting(false);
+      }
+    } catch {
+      setFormError("Something went wrong with Google login. Please try again.");
+      setIsGoogleSubmitting(false);
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -143,7 +194,6 @@ export default function RegisterPage() {
     }
 
     setFormError(null);
-    setSuccessMessage(null);
 
     const parsed = registrationSchema.safeParse(form);
 
@@ -171,18 +221,16 @@ export default function RegisterPage() {
       if (error) {
         setFormError(
           error.message ||
-            "Registration failed. Please check your details and try again."
+          "Registration failed. Please check your details and try again."
         );
         return;
       }
 
       if (data) {
-        setSuccessMessage(
-          "Account created successfully. You can now continue to the home page."
-        );
+        toast.success("Account created successfully! Please log in.");
 
         setForm(initialFormState);
-        router.push("/");
+        router.replace("/login");
         router.refresh();
       }
     } catch {
@@ -224,15 +272,6 @@ export default function RegisterPage() {
                   role="alert"
                 >
                   {formError}
-                </div>
-              ) : null}
-
-              {successMessage ? (
-                <div
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
-                  role="status"
-                >
-                  {successMessage}
                 </div>
               ) : null}
 
@@ -430,7 +469,7 @@ export default function RegisterPage() {
                   ) : null}
                 </div>
 
-                                <div className="space-y-2">
+                <div className="space-y-2">
                   <Label htmlFor="district">District</Label>
                   <select
                     id="district"
@@ -591,6 +630,48 @@ export default function RegisterPage() {
                   "Create account"
                 )}
               </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handleGoogleSignIn}
+                disabled={isSubmitting || isGoogleSubmitting}
+              >
+                {isGoogleSubmitting ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <svg
+                    className="size-5"
+                    viewBox="0 0 48 48"
+                    aria-hidden="true"
+                  >
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"
+                      transform="translate(0 4)"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.27 5.64c4.25-3.92 7.49-9.73 7.49-17.29Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.75-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z"
+                      transform="translate(0 4)"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.9-5.81l-7.27-5.64c-2.02 1.36-4.6 2.17-8.63 2.17-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 41.62 14.62 48 24 48Z"
+                    />
+                  </svg>
+                )}
+
+                {isGoogleSubmitting
+                  ? "Connecting to Google..."
+                  : "Continue with Google"}
+              </Button>
+
             </form>
           </CardContent>
 

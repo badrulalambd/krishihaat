@@ -11,12 +11,12 @@ export default function HomePage() {
   return (
     <>
       <HeroSection />
-      <MarketplaceHighlights />
-      <CropCategories />
       <Suspense fallback={<FeaturedHarvestsFallback />}>
         <FeaturedHarvestsSection />
       </Suspense>
       <HowItWorksSection />
+      <MarketplaceHighlights />
+      
       <TrustSection />
       <FinalCtaSection />
     </>
