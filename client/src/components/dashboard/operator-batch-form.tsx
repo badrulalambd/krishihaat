@@ -726,18 +726,72 @@ export function OperatorBatchForm({ batchId }: { batchId?: string } = {}) {
               <Label htmlFor="batch-district">
                 District <span className="text-red-600">*</span>
               </Label>
-              <Input
+
+              <select
                 id="batch-district"
                 name="district"
-                type="text"
                 required
-                placeholder="e.g. Dhaka"
                 value={form.district}
                 onChange={(e) => updateField("district", e.target.value)}
                 aria-invalid={Boolean(errors.district)}
-                aria-describedby={errors.district ? "batch-district-error" : undefined}
-                className="h-11 border-stone-200 bg-[#f7f8f4]/60"
-              />
+                aria-describedby={
+                  errors.district ? "batch-district-error" : undefined
+                }
+                className="h-11 w-full rounded-md border border-stone-200 bg-[#f7f8f4]/60 px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+              >
+                <option value="" disabled>
+                  Select your district
+                </option>
+
+                <optgroup label="Dhaka Division">
+                  {["Dhaka", "Faridpur", "Gazipur", "Gopalganj", "Kishoreganj", "Madaripur", "Manikganj", "Munshiganj", "Narayanganj", "Narsingdi", "Rajbari", "Shariatpur", "Tangail"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Chattogram Division">
+                  {["Bandarban", "Brahmanbaria", "Chandpur", "Chattogram", "Cumilla", "Cox's Bazar", "Feni", "Khagrachhari", "Lakshmipur", "Noakhali", "Rangamati"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Rajshahi Division">
+                  {["Bogura", "Joypurhat", "Naogaon", "Natore", "Chapainawabganj", "Pabna", "Rajshahi", "Sirajganj"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Khulna Division">
+                  {["Bagerhat", "Chuadanga", "Jashore", "Jhenaidah", "Khulna", "Kushtia", "Magura", "Meherpur", "Narail", "Satkhira"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Barishal Division">
+                  {["Barguna", "Barishal", "Bhola", "Jhalokati", "Patuakhali", "Pirojpur"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Sylhet Division">
+                  {["Habiganj", "Moulvibazar", "Sunamganj", "Sylhet"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Rangpur Division">
+                  {["Dinajpur", "Gaibandha", "Kurigram", "Lalmonirhat", "Nilphamari", "Panchagarh", "Rangpur", "Thakurgaon"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+
+                <optgroup label="Mymensingh Division">
+                  {["Jamalpur", "Mymensingh", "Netrokona", "Sherpur"].map((district) => (
+                    <option key={district} value={district}>{district}</option>
+                  ))}
+                </optgroup>
+              </select>
+
               <FieldError id="batch-district-error" message={errors.district} />
             </div>
 
