@@ -178,13 +178,16 @@ export async function deleteCrop(req, res) {
 export async function uploadCropImage(req, res) {
   try {
     const image = await saveCropImageDataUrl(req.body?.dataUrl);
-    const base = `${req.protocol}://${req.get("host")}`;
-    const url = new URL(`/uploads/crops/${image.filename}`, base).toString();
 
     return res.status(201).json({
       success: true,
       message: "Crop image uploaded successfully",
-      data: { url, filename: image.filename, size: image.size, mime: image.mime },
+      data: {
+        url: image.url,
+        filename: image.filename,
+        size: image.size,
+        mime: image.mime,
+      },
     });
   } catch (error) {
     return handleControllerError(res, error);

@@ -47,7 +47,8 @@ type Feedback = { tone: "success" | "error"; message: string };
 
 const API_BASE = NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
 const PAGE_SIZE = 10;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+// 3 MB keeps the base64 JSON payload safely under common Vercel serverless request limits.
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -200,7 +201,7 @@ function CropFormDialog({
     if (selected.size > MAX_IMAGE_BYTES) {
       setFile(null);
       setObjectUrl(null);
-      setErrors((prev) => ({ ...prev, image: "Image must be 4 MB or smaller." }));
+      setErrors((prev) => ({ ...prev, image: "Image must be 3 MB or smaller." }));
       return;
     }
 
@@ -436,7 +437,7 @@ function CropFormDialog({
                     className="sr-only"
                   />
                   <p className="mt-2 text-xs text-stone-500">
-                    {file ? file.name : "JPEG, PNG, WebP or GIF, up to 4 MB."}
+                    {file ? file.name : "JPEG, PNG, WebP or GIF, up to 3 MB."}
                   </p>
                 </div>
               </div>

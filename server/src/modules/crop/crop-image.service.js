@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getConfiguredCloudinary } from "../../config/cloudinary.js";
 
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+// Kept at 3 MB to stay safely under common Vercel serverless request-body limits
+// after base64 data URL expansion in a JSON payload.
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB
+const MAX_BASE64_LENGTH = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
 const DATA_URL_PATTERN =
   /^data:image\/(jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -15,6 +18,7 @@ const EXTENSION_BY_MIME = {
   gif: "gif",
 };
 
+// Kept for backward-compatible static serving of legacy local uploads.
 export const CROP_UPLOAD_DIR = path.resolve(
   fileURLToPath(new URL("../../../uploads/crops", import.meta.url))
 );
@@ -23,6 +27,75 @@ function createServiceError(message, statusCode) {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
+}
+
+function hasValidBase64Structure(payload) {
+  if (payload.length % 4 !== 0) {
+    return false;
+  }
+
+  const paddingMatch = /=+$/.exec(payload);
+  const paddingLength = paddingMatch ? paddingMatch[0].length : 0;
+  const dataLength = payload.length - paddingLength;
+  const expectedPadding = (4 - (dataLength % 4)) % 4;
+
+  return paddingLength === expectedPadding;
+}
+
+function isTrustedCloudinaryUrl(value) {
+  if (typeof value !== "string" || !value.trim()) {
+    return false;
+  }
+
+  try {
+    const url = new URL(value.trim());
+    return (
+      url.protocol === "https:" &&
+      url.hostname === "res.cloudinary.com" &&
+      url.port === "" &&
+      url.username === "" &&
+      url.password === ""
+    );
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeDiagnosticText(value) {
+  if (typeof value !== "string") {
+    return typeof value === "number" ? value : undefined;
+  }
+
+  return value
+    .replace(/(api_key|api_secret|signature)=[^\s&,"']+/gi, "$1=***")
+    .replace(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+/gi, "data:image/***")
+    .slice(0, 300);
+}
+
+function buildCloudinaryErrorDiagnostic(error) {
+  if (!error || typeof error !== "object") {
+    return { name: "UnknownError" };
+  }
+
+  const providerError = error.error && typeof error.error === "object" ? error.error : null;
+  const diagnostic = {
+    name: sanitizeDiagnosticText(error.name),
+    message: sanitizeDiagnosticText(error.message),
+    httpCode: sanitizeDiagnosticText(error.http_code),
+    httpStatus: sanitizeDiagnosticText(error.http_status),
+    statusCode: sanitizeDiagnosticText(error.statusCode),
+  };
+
+  if (providerError) {
+    diagnostic.provider = {
+      name: sanitizeDiagnosticText(providerError.name),
+      message: sanitizeDiagnosticText(providerError.message),
+      httpCode: sanitizeDiagnosticText(providerError.http_code),
+      code: sanitizeDiagnosticText(providerError.code),
+    };
+  }
+
+  return diagnostic;
 }
 
 function hasValidImageSignature(buffer, mime) {
@@ -45,15 +118,22 @@ function hasValidImageSignature(buffer, mime) {
   }
 
   if (mime === "gif") {
-    const header = buffer.subarray(0, 6).toString("ascii");
-    return header === "GIF87a" || header === "GIF89a";
+    return (
+      buffer.length >= 6 &&
+      buffer[0] === 0x47 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x46 &&
+      buffer[3] === 0x38 &&
+      (buffer[4] === 0x37 || buffer[4] === 0x39) &&
+      buffer[5] === 0x61
+    );
   }
 
   if (mime === "webp") {
     return (
       buffer.length >= 12 &&
-      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
-      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+      buffer.toString("ascii", 0, 4) === "RIFF" &&
+      buffer.toString("ascii", 8, 12) === "WEBP"
     );
   }
 
@@ -62,34 +142,75 @@ function hasValidImageSignature(buffer, mime) {
 
 export async function saveCropImageDataUrl(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.trim()) {
-    throw createServiceError("Image data is required", 400);
+    throw createServiceError("Crop image is required", 400);
   }
 
-  const match = DATA_URL_PATTERN.exec(dataUrl.replace(/\s+/g, ""));
-  if (!match) {
+  const match = DATA_URL_PATTERN.exec(dataUrl.trim());
+  const mime = match ? match[1].toLowerCase() : "";
+  const base64Payload = match ? match[2] : "";
+
+  if (!match || !mime) {
     throw createServiceError(
-      "Image must be a base64 JPEG, PNG, WebP, or GIF data URL",
+      "Invalid image format. Please upload a JPG, PNG, WEBP, or GIF image.",
       400
     );
   }
 
-  const [, mime, base64] = match;
-  if (base64.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 4) {
-    throw createServiceError("Image must be 4 MB or smaller", 400);
+  if (base64Payload.length > MAX_BASE64_LENGTH) {
+    throw createServiceError("Image is too large. Maximum size is 3 MB.", 400);
   }
 
-  const buffer = Buffer.from(base64, "base64");
-  if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
-    throw createServiceError("Image must be 4 MB or smaller", 400);
+  if (!hasValidBase64Structure(base64Payload)) {
+    throw createServiceError(
+      "Invalid image format. Please upload a JPG, PNG, WEBP, or GIF image.",
+      400
+    );
+  }
+
+  const buffer = Buffer.from(base64Payload, "base64");
+  if (buffer.toString("base64") !== base64Payload) {
+    throw createServiceError("Uploaded image data is invalid or corrupted.", 400);
+  }
+
+  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) {
+    throw createServiceError("Image is too large. Maximum size is 3 MB.", 400);
   }
 
   if (!hasValidImageSignature(buffer, mime)) {
-    throw createServiceError("Image content does not match its declared type", 400);
+    throw createServiceError("Uploaded image data is invalid or corrupted.", 400);
   }
 
-  const filename = `${randomUUID()}.${EXTENSION_BY_MIME[mime]}`;
-  await mkdir(CROP_UPLOAD_DIR, { recursive: true });
-  await writeFile(path.join(CROP_UPLOAD_DIR, filename), buffer);
+  const extension = EXTENSION_BY_MIME[mime];
+  const filename = `${randomUUID()}.${extension}`;
+  const publicId = filename.replace(/\.[^.]+$/, "");
 
-  return { filename, size: buffer.length, mime: `image/${mime === "jpg" ? "jpeg" : mime}` };
+  const cloudinary = getConfiguredCloudinary();
+
+  let uploadResult;
+  try {
+    uploadResult = await cloudinary.uploader.upload(dataUrl.trim(), {
+      folder: "krishihaat/crops",
+      public_id: publicId,
+      resource_type: "image",
+      overwrite: false,
+      unique_filename: false,
+      secure: true,
+    });
+  } catch (error) {
+    // Log sanitized provider diagnostics only (never credentials or image data).
+    console.error("Cloudinary crop image upload failed", buildCloudinaryErrorDiagnostic(error));
+    throw createServiceError("Failed to upload image. Please try again.", 502);
+  }
+
+  const url = typeof uploadResult?.secure_url === "string" ? uploadResult.secure_url.trim() : "";
+  if (!isTrustedCloudinaryUrl(url)) {
+    throw createServiceError("Failed to upload image. Please try again.", 502);
+  }
+
+  return {
+    url,
+    filename,
+    size: buffer.length,
+    mime: `image/${mime === "jpg" ? "jpeg" : mime}`,
+  };
 }
