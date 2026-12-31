@@ -20,7 +20,6 @@ import { LogoutButton } from "@/app/dashboard/logout-button";
 const navItems = [
   { href: "/", label: "Home" },
   { href: "/batches", label: "Browse Batches" },
-  { href: "/how-it-works", label: "How It Works" },
   { href: "/about", label: "About" },
   { href: "/ai-assistant", label: "AI Assistant", icon: Sparkles },
 ];

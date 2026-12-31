@@ -11,6 +11,7 @@ import {
   Leaf,
   Menu,
   X,
+  ChevronLeft,
   ChevronRight,
   Sprout,
   ShoppingBag,
@@ -43,6 +44,8 @@ type SidebarContentProps = {
   navigation: NavigationItem[];
   pathname: string;
   onNavigate: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 };
 
 function getDashboardHref(role: string) {
@@ -174,34 +177,73 @@ function SidebarContent({
   navigation,
   pathname,
   onNavigate,
+  collapsed = false,
+  onToggleCollapse,
 }: SidebarContentProps) {
   return (
     <div className="flex h-full flex-col bg-white">
       {/* Brand */}
-      <Link
-        href="/"
-        className="flex h-[76px] shrink-0 items-center gap-3 border-b border-stone-100 px-6"
-        onClick={onNavigate}
+      <div
+        className={`flex h-[76px] shrink-0 items-center border-b border-stone-100 ${
+          collapsed ? "justify-center px-2" : "gap-3 px-6"
+        }`}
       >
-        <span className="flex size-10 items-center justify-center rounded-xl bg-brand-green text-white shadow-sm">
-          <Leaf className="size-5" aria-hidden="true" />
-        </span>
+        <Link
+          href="/"
+          className={`flex items-center gap-3 ${collapsed ? "justify-center" : "min-w-0 flex-1"}`}
+          onClick={onNavigate}
+          title={collapsed ? "KrishiHaat" : undefined}
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-green text-white shadow-sm">
+            <Leaf className="size-5" aria-hidden="true" />
+          </span>
 
-        <span>
-          <span className="block text-lg font-bold tracking-tight text-stone-900">
-            KrishiHaat
-          </span>
-          <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-stone-400">
-            Harvest marketplace
-          </span>
-        </span>
-      </Link>
+          {!collapsed && (
+            <span className="min-w-0">
+              <span className="block text-lg font-bold tracking-tight text-stone-900">
+                KrishiHaat
+              </span>
+              <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-stone-400">
+                Harvest marketplace
+              </span>
+            </span>
+          )}
+        </Link>
+
+        {!collapsed && onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700"
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {collapsed && onToggleCollapse && (
+        <div className="border-b border-stone-100 px-2 py-2">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Expand sidebar"
+            title="Expand sidebar"
+            className="mx-auto flex h-9 w-full items-center justify-center rounded-lg text-stone-400 transition-colors hover:bg-stone-100 hover:text-stone-700"
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Navigation */}
-      <div className="flex-1 px-4 py-7">
-        <p className="mb-4 px-3 text-[11px] font-bold uppercase tracking-[0.16em] text-stone-400">
-          Workspace
-        </p>
+      <div className={`flex-1 py-7 ${collapsed ? "px-2" : "px-4"}`}>
+        {!collapsed && (
+          <p className="mb-4 px-3 text-[11px] font-bold uppercase tracking-[0.16em] text-stone-400">
+            Workspace
+          </p>
+        )}
 
         <nav aria-label="Dashboard navigation" className="space-y-1.5">
           {navigation.map((item) => {
@@ -221,25 +263,29 @@ function SidebarContent({
                 href={item.href}
                 onClick={onNavigate}
                 aria-current={isActive ? "page" : undefined}
-                className={`group flex items-center justify-between rounded-xl px-3.5 py-3 text-sm font-medium transition-all duration-200 ${
+                aria-label={collapsed ? item.label : undefined}
+                title={collapsed ? item.label : undefined}
+                className={`group flex items-center rounded-xl py-3 text-sm font-medium transition-all duration-200 ${
+                  collapsed ? "justify-center px-2" : "justify-between px-3.5"
+                } ${
                   isActive
                     ? "bg-brand-green text-white shadow-sm shadow-brand-green/15"
                     : "text-stone-600 hover:bg-brand-green/5 hover:text-brand-green"
                 }`}
               >
-                <span className="flex items-center gap-3">
+                <span className={`flex items-center ${collapsed ? "justify-center" : "gap-3"}`}>
                   <Icon
-                    className={`size-[18px] ${
+                    className={`size-[18px] shrink-0 ${
                       isActive
                         ? "text-white"
                         : "text-stone-400 group-hover:text-brand-green"
                     }`}
                     aria-hidden="true"
                   />
-                  {item.label}
+                  {!collapsed && item.label}
                 </span>
 
-                {isActive && (
+                {!collapsed && isActive && (
                   <ChevronRight
                     className="size-4 text-white/80"
                     aria-hidden="true"
@@ -252,46 +298,67 @@ function SidebarContent({
 
         {/* Marketplace shortcut */}
         {user.role !== "admin" && (
-          <div className="mt-9 rounded-2xl border border-brand-green/10 bg-brand-green/[0.04] p-4">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-brand-green/10 text-brand-green">
-              <Sprout className="size-5" aria-hidden="true" />
+          collapsed ? (
+            <div className="mt-9 flex justify-center">
+              <Link
+                href="/batches"
+                onClick={onNavigate}
+                aria-label="Explore marketplace"
+                title="Explore marketplace"
+                className="flex size-10 items-center justify-center rounded-xl border border-brand-green/10 bg-brand-green/[0.04] text-brand-green transition-colors hover:bg-brand-green/10"
+              >
+                <Sprout className="size-5" aria-hidden="true" />
+              </Link>
             </div>
+          ) : (
+            <div className="mt-9 rounded-2xl border border-brand-green/10 bg-brand-green/[0.04] p-4">
+              <div className="flex size-9 items-center justify-center rounded-xl bg-brand-green/10 text-brand-green">
+                <Sprout className="size-5" aria-hidden="true" />
+              </div>
 
-            <p className="mt-3 text-sm font-semibold text-stone-800">
-              Fresh harvest awaits
-            </p>
+              <p className="mt-3 text-sm font-semibold text-stone-800">
+                Fresh harvest awaits
+              </p>
 
-            <p className="mt-1 text-xs leading-5 text-stone-500">
-              Explore available harvest batches from verified farmers.
-            </p>
+              <p className="mt-1 text-xs leading-5 text-stone-500">
+                Explore available harvest batches from verified farmers.
+              </p>
 
-            <Link
-              href="/batches"
-              onClick={onNavigate}
-              className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-brand-green hover:text-brand-green-dark"
-            >
-              Explore marketplace
-              <ChevronRight className="size-3.5" aria-hidden="true" />
-            </Link>
-          </div>
+              <Link
+                href="/batches"
+                onClick={onNavigate}
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-brand-green hover:text-brand-green-dark"
+              >
+                Explore marketplace
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          )
         )}
       </div>
 
       {/* User information */}
-      <div className="border-t border-stone-100 p-4">
-        <div className="flex items-center gap-3 rounded-xl bg-stone-50 p-3">
+      <div className={`border-t border-stone-100 ${collapsed ? "p-2" : "p-4"}`}>
+        <div
+          className={`flex items-center rounded-xl bg-stone-50 ${
+            collapsed ? "justify-center p-2" : "gap-3 p-3"
+          }`}
+          title={collapsed ? `${user.name} (${getRoleLabel(user.role)})` : undefined}
+        >
           <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-green/10 text-sm font-bold text-brand-green">
             {getInitials(user.name)}
           </div>
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-stone-800">
-              {user.name}
-            </p>
-            <p className="mt-0.5 text-xs text-stone-500">
-              {getRoleLabel(user.role)}
-            </p>
-          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-stone-800">
+                {user.name}
+              </p>
+              <p className="mt-0.5 text-xs text-stone-500">
+                {getRoleLabel(user.role)}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -306,8 +373,8 @@ export function DashboardShell({
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] =
     useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
-  const dashboardHref = getDashboardHref(user.role);
   const navigation = getNavigation(user.role);
 
   const closeMobileSidebar = () => {
@@ -317,12 +384,18 @@ export function DashboardShell({
   return (
     <div className="min-h-screen bg-[#f7f8f4] md:flex">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[260px] border-r border-stone-200/80 bg-white md:block">
+      <aside
+        className={`fixed inset-y-0 left-0 z-30 hidden border-r border-stone-200/80 bg-white transition-[width] duration-200 md:block ${
+          isCollapsed ? "w-20" : "w-[260px]"
+        }`}
+      >
         <SidebarContent
           user={user}
           navigation={navigation}
           pathname={pathname}
           onNavigate={closeMobileSidebar}
+          collapsed={isCollapsed}
+          onToggleCollapse={() => setIsCollapsed((v) => !v)}
         />
       </aside>
 
@@ -357,7 +430,7 @@ export function DashboardShell({
       )}
 
       {/* Main content */}
-      <div className="min-w-0 flex-1 md:ml-[260px]">
+      <div className={`min-w-0 flex-1 transition-[margin-left] duration-200 ${isCollapsed ? "md:ml-20" : "md:ml-[260px]"}`}>
         {/* Top header */}
         <header className="sticky top-0 z-20 flex h-[76px] items-center justify-between gap-4 border-b border-stone-200/80 bg-white/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">

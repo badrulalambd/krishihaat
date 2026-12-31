@@ -10,6 +10,7 @@ import {
   Users,
   Wheat,
 } from "lucide-react";
+import { HowItWorksSection } from "@/components/home/how-it-works";
 
 const benefits = [
   {
@@ -91,13 +92,6 @@ const AboutPage = () => {
               >
                 Explore Harvests
                 <ArrowRight size={18} />
-              </Link>
-
-              <Link
-                href="/how-it-works"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#176b45]/20 bg-white px-6 py-3.5 font-semibold text-[#176b45] transition hover:bg-[#176b45]/5"
-              >
-                How It Works
               </Link>
             </div>
           </div>
@@ -198,89 +192,7 @@ const AboutPage = () => {
         </div>
       </section>
 
-      {/* Why KrishiHaat */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="text-sm font-bold uppercase tracking-[0.18em] text-[#176b45]">
-            Why KrishiHaat
-          </span>
-
-          <h2 className="mt-4 text-3xl font-bold tracking-tight text-[#26372d] sm:text-4xl">
-            Creating Value for Every Connection
-          </h2>
-
-          <p className="mt-4 leading-7 text-gray-600">
-            We focus on making agricultural marketplace interactions simpler,
-            more transparent, and more accessible.
-          </p>
-        </div>
-
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {benefits.map((benefit) => {
-            const Icon = benefit.icon;
-
-            return (
-              <div
-                key={benefit.title}
-                className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#176b45]/20 hover:shadow-lg"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#176b45]/10 text-[#176b45]">
-                  <Icon size={24} />
-                </div>
-
-                <h3 className="mt-5 text-lg font-bold text-[#26372d]">
-                  {benefit.title}
-                </h3>
-
-                <p className="mt-3 text-sm leading-7 text-gray-600">
-                  {benefit.description}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* How We Work */}
-      <section className="bg-[#f7f8f4]">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center">
-            <span className="text-sm font-bold uppercase tracking-[0.18em] text-[#176b45]">
-              Our Approach
-            </span>
-
-            <h2 className="mt-4 text-3xl font-bold tracking-tight text-[#26372d] sm:text-4xl">
-              From Harvest Listing to Pre-order
-            </h2>
-
-            <p className="mt-4 leading-7 text-gray-600">
-              We bring the essential steps of harvest pre-ordering together in
-              one convenient marketplace.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {steps.map((step) => (
-              <div
-                key={step.number}
-                className="rounded-2xl border border-[#176b45]/10 bg-white p-7"
-              >
-                <span className="text-4xl font-extrabold text-[#f4b942]">
-                  {step.number}
-                </span>
-
-                <h3 className="mt-5 text-xl font-bold text-[#26372d]">
-                  {step.title}
-                </h3>
-
-                <p className="mt-3 text-sm leading-7 text-gray-600">
-                  {step.description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+     <HowItWorksSection />
 
       {/* Our Commitment */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20 lg:px-8">
